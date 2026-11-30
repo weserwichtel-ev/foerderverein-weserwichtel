@@ -10,6 +10,20 @@
   <meta name="theme-color" content="#1B4D3E" />
   <link rel="apple-touch-icon" href="assets/img/icon-192.png" />
 
+  <!-- Zero-FOUC Dark Mode Init -->
+  <script>
+    (function () {
+      try {
+        var stored = localStorage.getItem('ww_admin_theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var isDark = stored ? (stored === 'dark') : prefersDark;
+        document.documentElement.classList.toggle('dark', isDark);
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', isDark ? '#0c1412' : '#1B4D3E');
+      } catch (e) {}
+    })();
+  </script>
+
   <!-- ========================================================================= -->
   <!-- ZUGANGSSPERRE: Diese Seite ist nur für angemeldete Vorstandsmitglieder.    -->
   <!-- Ohne gültige Portal-Sitzung wird sofort zur Anmeldung weitergeleitet.      -->
@@ -42,6 +56,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
+      darkMode: 'class',
       theme: {
         extend: {
           fontFamily: {
@@ -51,6 +66,7 @@
       }
     };
   </script>
+  <link rel="stylesheet" href="assets/css/admin-dark.css" />
 
   <style>
     html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; }
@@ -93,6 +109,10 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
+        <button type="button" id="themeToggleBtn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-sm font-semibold transition-colors" title="Dunkelmodus / Hellmodus umschalten" aria-label="Darstellung umschalten">
+          <span id="themeToggleIcon">🌙</span>
+          <span id="themeToggleLabel" class="hidden sm:inline">Dunkel</span>
+        </button>
         <button type="button" id="printGuideBtn" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-sm font-semibold transition-colors">
           🖨️ Anleitung drucken
         </button>
@@ -230,9 +250,9 @@
             <div class="text-sm text-slate-600 mt-1">Ein Klick – das Mitglied ist aufgenommen und weiß, wann der Beitrag abgebucht wird.</div>
           </li>
           <li class="bg-sky-50 rounded-xl border-2 border-sky-300 p-4">
-            <div class="text-xs font-bold text-sky-700">Sie · Schritt 3 (Anfang März)</div>
+            <div class="text-xs font-bold text-sky-700">Sie · Schritt 3 (je nach Fälligkeitsmonat)</div>
             <div class="font-bold text-slate-900">6. Beiträge einziehen</div>
-            <div class="text-sm text-slate-600 mt-1">Einmal im Jahr für alle aktiven Mitglieder gemeinsam – Abbuchung jeweils zum 15. März.</div>
+            <div class="text-sm text-slate-600 mt-1">Ein Jahr Mitgliedschaft beginnt immer ab dem Folgemonat nach dem Antrag. Das Portal zeigt automatisch, wer fällig ist.</div>
           </li>
         </ol>
 
@@ -353,7 +373,7 @@
             <div class="rounded-xl border border-slate-200 p-3"><strong>Aktive Mitglieder</strong> – so viele Mitglieder sind vollständig aufgenommen.</div>
             <div class="rounded-xl border border-slate-200 p-3"><strong>Jahresbeitragssumme</strong> – so viel Geld kommt pro Jahr durch Beiträge zusammen.</div>
             <div class="rounded-xl border border-amber-300 bg-amber-50/50 p-3"><strong>Offene Aufgaben</strong> – so viele neue Anträge warten auf Sie. <em>Ist die Zahl größer als 0, gibt es etwas zu tun.</em></div>
-            <div class="rounded-xl border border-slate-200 p-3"><strong>Einzugsbereit</strong> – bei so vielen Mitgliedern wurde der Beitrag für dieses Jahr noch nicht abgebucht.</div>
+            <div class="rounded-xl border border-slate-200 p-3"><strong>Fällig bis Monat</strong> – so viele Mitglieder sind aktuell (oder bis zum nächsten Einzugstermin) für den Beitragseinzug fällig.</div>
           </div>
         </div>
 
@@ -432,13 +452,18 @@
                 <td class="py-3 px-4 font-semibold text-emerald-700">Nein ✓</td>
               </tr>
               <tr>
-                <td class="py-3 px-4"><span class="replica px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-900">⏳ Bereit für Einzug</span></td>
-                <td class="py-3 px-4 text-slate-600">Beitrag für dieses Jahr wurde noch nicht abgebucht.</td>
-                <td class="py-3 px-4 text-slate-600">Erst beim jährlichen Einzug (<a href="#schritt3" class="underline">Schritt 3</a>).</td>
+                <td class="py-3 px-4"><span class="replica px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-900">⏳ Fällig (MM/JJJJ)</span></td>
+                <td class="py-3 px-4 text-slate-600">Der Beitrag für dieses Mitglied ist fällig.</td>
+                <td class="py-3 px-4 text-slate-600">Beim nächsten SEPA-Einzug (<a href="#schritt3" class="underline">Schritt 3</a>).</td>
               </tr>
               <tr>
-                <td class="py-3 px-4"><span class="replica px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-900">✅ eingezogen</span></td>
-                <td class="py-3 px-4 text-slate-600">Beitrag für dieses Jahr ist abgebucht. Eine doppelte Abbuchung ist automatisch ausgeschlossen.</td>
+                <td class="py-3 px-4"><span class="replica px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-900">🗓️ Einzug ab MM/JJJJ</span></td>
+                <td class="py-3 px-4 text-slate-600">Neues Mitglied – die Mitgliedschaft und der erste Einzug beginnen ab dem Folgemonat.</td>
+                <td class="py-3 px-4 text-slate-600">Ab dem genannten Monat (<a href="#schritt3" class="underline">Schritt 3</a>).</td>
+              </tr>
+              <tr>
+                <td class="py-3 px-4"><span class="replica px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-900">✅ Bezahlt bis MM/JJJJ</span></td>
+                <td class="py-3 px-4 text-slate-600">Beitrag für den laufenden 12-Monats-Zeitraum ist abgebucht. Darunter steht der nächste Fälligkeitsmonat.</td>
                 <td class="py-3 px-4 font-semibold text-emerald-700">Nein ✓</td>
               </tr>
               <tr>
@@ -542,15 +567,14 @@
       <!-- ===================================================================== -->
       <section id="schritt3" data-toc="🏦 Schritt 3: Beiträge einziehen" class="space-y-5">
         <div>
-          <p class="text-sm font-bold text-sky-700 uppercase tracking-wider">Schritt 3 von 3 · einmal im Jahr (Anfang März)</p>
+          <p class="text-sm font-bold text-sky-700 uppercase tracking-wider">Schritt 3 von 3 · rollierend nach Fälligkeitsmonat</p>
           <h2 class="text-2xl font-extrabold text-slate-900">🏦 Die Jahresbeiträge einziehen</h2>
-          <p class="mt-2 text-slate-600"><strong>Worum geht es?</strong> Einmal im Jahr buchen wir die Beiträge aller aktiven Mitglieder auf einmal von deren Konten ab.
-            Das Portal erstellt dafür eine Datei, die die Bank versteht. Diese Datei laden Sie im Online-Banking der Skatbank hoch. Das ist schon alles.</p>
+          <p class="mt-2 text-slate-600"><strong>Worum geht es?</strong> Ein Jahr Mitgliedschaft läuft immer <strong>12 Monate ab dem Folgemonat nach dem Antrag</strong> (z.&nbsp;B. Antrag im November ➔ Einzug ab Dezember).
+            Das Portal erstellt für alle fälligen Mitglieder eine Datei, die die Skatbank direkt versteht.</p>
         </div>
 
         <div class="rounded-xl bg-sky-50 border border-sky-200 p-4 text-sky-950">
-          <strong>📅 Wann?</strong> In der Willkommens-Mail steht: <em>„Jährlich zum 15. März“</em>. Erledigen Sie diesen Schritt also am besten <strong>Anfang März</strong>.
-          Neue Mitglieder, die später im Jahr dazukommen, können Sie bei Bedarf mit einem zweiten, kleinen Einzug nachholen – das Portal wählt dann automatisch nur die aus, die noch nicht bezahlt haben.
+          <strong>📅 Wann?</strong> Immer wenn die Kachel <strong>„Fällig bis …“</strong> größer als 0 ist (z.&nbsp;B. einmal im Monat kurz prüfen). Das Portal wählt automatisch nur die Mitglieder aus, deren nächster Einzug fällig ist.
         </div>
 
         <div class="bg-white rounded-2xl border border-[#E6E1D5] p-5 sm:p-6 space-y-5">
@@ -561,27 +585,26 @@
               <div class="text-slate-600"><span class="replica px-4 py-2 rounded-xl bg-[#1B4D3E] text-white text-xs font-bold">🏦 3. SEPA-Lastschrift (XML) für Skatbank erstellen</span></div>
             </li>
             <li>
-              <div class="font-bold text-slate-900">Jahr und Datum prüfen</div>
+              <div class="font-bold text-slate-900">Stichtag-Monat und Fälligkeitstag prüfen</div>
               <div class="text-slate-600">
-                <strong>Beitragsjahr:</strong> das aktuelle Jahr auswählen.<br />
-                <strong>Fälligkeitstag:</strong> der Tag, an dem das Geld abgebucht werden soll – also der <strong>15. März</strong>.
-                (Wenn der 15. März schon sehr nah ist oder auf ein Wochenende fällt, wählen Sie den nächsten Werktag, der mindestens ein paar Tage in der Zukunft liegt.)
+                <strong>Fällig bis einschl. Monat:</strong> standardmäßig auf den kommenden Einzugsmonat eingestellt – alle bis dahin fälligen Mitglieder werden vorausgewählt.<br />
+                <strong>Fälligkeitstag (Skatbank):</strong> standardmäßig ca. 14 Tage in der Zukunft (wegen der SEPA-Vorabfrist).
               </div>
             </li>
             <li>
               <div class="font-bold text-slate-900">Die Liste der Mitglieder anschauen</div>
-              <div class="text-slate-600">Das Portal hat <strong>automatisch alle richtigen Mitglieder angehakt</strong>. Wer schon bezahlt hat, wer noch nicht vollständig aufgenommen ist oder eine fehlerhafte Kontonummer hat, ist automatisch ausgegraut.
+              <div class="text-slate-600">Das Portal hat <strong>automatisch alle fälligen Mitglieder angehakt</strong>. Wer noch für die laufenden 12 Monate bezahlt ist, wer noch nicht vollständig aufgenommen ist oder eine fehlerhafte Kontonummer hat, ist automatisch nicht angehakt.
                 Oben sehen Sie, wie viele Mitglieder es sind und welche Summe abgebucht wird. <strong>Normalerweise müssen Sie hier nichts ändern.</strong></div>
             </li>
             <li>
-              <div class="font-bold text-slate-900">Häkchen „Im Google Drive archivieren …“ angehakt lassen</div>
-              <div class="text-slate-600">Dadurch merkt sich das Portal, wer schon bezahlt hat – so kann niemand versehentlich doppelt belastet werden.</div>
+              <div class="font-bold text-slate-900">Häkchen „Im Google Drive archivieren &amp; +12 Monate fortschreiben“ angehakt lassen</div>
+              <div class="text-slate-600">Dadurch merkt sich das Portal den bezahlten Zeitraum und setzt den nächsten Einzug automatisch um 12 Monate weiter – so kann niemand versehentlich doppelt belastet werden.</div>
             </li>
             <li>
               <div class="font-bold text-slate-900">Datei herunterladen</div>
               <div class="text-slate-600">Klicken Sie auf <span class="replica px-4 py-2 rounded-xl bg-[#1B4D3E] text-white text-xs font-bold">📥 pain.008 XML herunterladen &amp; im Drive archivieren</span>.
                 Die Datei landet in Ihrem <strong>Downloads</strong>-Ordner. Ihr Name beginnt mit dem Datum und enthält das Wort „SEPA_Lastschrift_Skatbank“ – z.&nbsp;B.
-                <code class="px-1.5 py-0.5 rounded bg-slate-100 text-xs break-all">2027-03-15_SEPA_Lastschrift_Skatbank_40Mitglieder_960_00EUR.xml</code>.
+                <code class="px-1.5 py-0.5 rounded bg-slate-100 text-xs break-all">2026-12-15_SEPA_Lastschrift_Skatbank_4Mitglieder_96-00EUR.xml</code>.
                 <em>Sie müssen diese Datei nicht öffnen</em> – sie ist nur für die Bank bestimmt.</div>
             </li>
           </ol>
@@ -635,8 +658,8 @@
                 <li><div class="font-bold text-slate-900">Oben auf <span class="replica px-3 py-1 rounded-lg bg-purple-50 text-purple-900 border border-purple-300 text-xs font-bold">📷 Papierantrag erfassen</span> klicken.</div></li>
                 <li><div class="font-bold text-slate-900">Foto vom Antrag machen</div>Links auf „📁 Datei auswählen / Foto aufnehmen“ tippen. Am Handy können Sie direkt fotografieren, am Computer eine eingescannte Datei auswählen. Steht das Foto auf dem Kopf, drehen Sie es mit ↺ / ↻.</li>
                 <li><div class="font-bold text-slate-900">Art auswählen</div><strong>🟢 Neuer Antrag</strong> – für ganz neue Mitglieder.<br /><strong>🟣 Altbestand</strong> – für Mitglieder, die schon länger dabei sind und nur aus dem alten Papierordner übertragen werden.</li>
-                <li><div class="font-bold text-slate-900">Daten vom Papier abtippen</div>Rechts die Felder ausfüllen. Pflicht sind nur <strong>Vorname, Nachname und IBAN</strong> (die Kontonummer). Neben der IBAN zeigt das Portal sofort an, ob sie stimmt.
-                  <br /><span class="text-sm">Bei <strong>Altbestand</strong>: Tragen Sie bei „Bereits eingezogene Jahre“ ein, für welche Jahre schon abgebucht wurde (z.&nbsp;B. <em>2024, 2025</em>). So wird nichts doppelt abgebucht.</span></li>
+                <li><div class="font-bold text-slate-900">Daten vom Papier abtippen</div>Rechts die Felder ausfüllen. Pflicht sind nur <strong>Vorname, Nachname, IBAN und Mandatsreferenz</strong> (wird automatisch erzeugt, bei Altbestand ggf. bestehende Referenz eintragen). Neben der IBAN zeigt das Portal sofort an, ob sie stimmt.
+                  <br /><span class="text-sm">Bei <strong>Altbestand</strong>: Tragen Sie unter „Eintrittsdatum“ das Datum des Antrags ein und bei „Bereits eingezogene Jahre / Zeiträume“ z.&nbsp;B. <em>2025, 2026</em>. Den <strong>Nächsten Einzug (Monat)</strong> berechnet das Portal automatisch (kann bei Bedarf angepasst werden).</span></li>
                 <li><div class="font-bold text-slate-900">Speichern</div>Auf <span class="replica px-3 py-1 rounded-xl bg-purple-700 text-white text-xs font-bold">💾 Als Mitglied speichern &amp; im Drive archivieren</span> klicken. Das Mitglied erscheint in der Liste. Bei neuen Anträgen geht es dann wie gewohnt mit <a href="#schritt2" class="underline font-semibold text-[#1B4D3E]">Schritt 2</a> weiter.</li>
               </ol>
               <p class="text-sm rounded-lg bg-slate-50 border border-slate-200 p-3">💡 Den Papierantrag selbst bitte trotzdem aufheben und in den Vereinsordner legen.</p>
@@ -683,7 +706,7 @@
             <div class="px-5 pb-5 pt-1 text-slate-600 space-y-3">
               <ol class="step-list space-y-4">
                 <li>Mitglied suchen und auf <span class="replica px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold">✏️ Bearbeiten / Kündigung</span> klicken.</li>
-                <li>Das passende Feld ändern (z.&nbsp;B. „IBAN (bei Kontowechsel)“ oder „Jahresbeitrag“). Den <strong>roten Kündigungs-Kasten nicht anfassen</strong>.</li>
+                <li>Das passende Feld ändern (z.&nbsp;B. „IBAN (bei Kontowechsel)“, „Jahresbeitrag“, „Mandatsreferenz“ oder „Nächster Einzug (Monat)“). Den <strong>roten Kündigungs-Kasten nicht anfassen</strong>.</li>
                 <li>Unter „Notizen“ kurz vermerken, was und warum Sie es geändert haben – z.&nbsp;B. <em>„Neue IBAN per Mail am 03.02.“</em>.</li>
                 <li>Auf <span class="replica px-3 py-1 rounded-xl bg-[#1B4D3E] text-white text-xs font-bold">💾 Änderungen speichern</span> klicken.</li>
               </ol>
@@ -807,9 +830,9 @@
             <div class="text-sm text-slate-600 mt-1">Portal öffnen → „🔔 Neue Anträge“ → Schritt 1 und 2 erledigen. Dauert ca. 2 Minuten pro Mitglied.</div>
           </div>
           <div class="bg-white rounded-xl border border-sky-300 p-4">
-            <div class="text-xs font-bold uppercase tracking-wider text-sky-700">Anfang März</div>
-            <div class="font-bold text-slate-900 mt-1">Jahresbeiträge einziehen</div>
-            <div class="text-sm text-slate-600 mt-1">Schritt 3 – Fälligkeitstag 15. März. Danach den Kontoauszug auf Rücklastschriften prüfen.</div>
+            <div class="text-xs font-bold uppercase tracking-wider text-sky-700">Monatlich / bei Fälligkeit</div>
+            <div class="font-bold text-slate-900 mt-1">Fällige Beiträge einziehen</div>
+            <div class="text-sm text-slate-600 mt-1">Kurz prüfen, ob die Kachel „Fällig bis …“ &gt; 0 ist, ggf. Schritt 3 ausführen und danach Kontoauszug auf Rücklastschriften prüfen.</div>
           </div>
           <div class="bg-white rounded-xl border border-[#E6E1D5] p-4">
             <div class="text-xs font-bold uppercase tracking-wider text-amber-700">Sommer</div>
@@ -1005,7 +1028,38 @@
         });
       }
 
+      function applyGuideTheme(theme, persist) {
+        var isDark = theme === 'dark';
+        document.documentElement.classList.toggle('dark', isDark);
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', isDark ? '#0c1412' : '#1B4D3E');
+        var icon = document.getElementById('themeToggleIcon');
+        var label = document.getElementById('themeToggleLabel');
+        var btn = document.getElementById('themeToggleBtn');
+        if (icon) icon.textContent = isDark ? '☀️' : '🌙';
+        if (label) label.textContent = isDark ? 'Hell' : 'Dunkel';
+        if (btn) btn.setAttribute('aria-pressed', String(isDark));
+        if (persist) {
+          try { localStorage.setItem('ww_admin_theme', isDark ? 'dark' : 'light'); } catch (e) {}
+        }
+      }
+
       document.addEventListener('DOMContentLoaded', function () {
+        var initialDark = document.documentElement.classList.contains('dark');
+        applyGuideTheme(initialDark ? 'dark' : 'light', false);
+        var themeBtn = document.getElementById('themeToggleBtn');
+        if (themeBtn) {
+          themeBtn.addEventListener('click', function () {
+            var nowDark = document.documentElement.classList.contains('dark');
+            applyGuideTheme(nowDark ? 'light' : 'dark', true);
+          });
+        }
+        window.addEventListener('storage', function (e) {
+          if (e && e.key === 'ww_admin_theme' && (e.newValue === 'dark' || e.newValue === 'light')) {
+            applyGuideTheme(e.newValue, false);
+          }
+        });
+
         verifySession();
         buildToc();
         renderBoardMembers();

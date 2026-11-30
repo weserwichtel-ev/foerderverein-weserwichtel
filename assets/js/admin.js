@@ -8,7 +8,7 @@
  * - 4-Säulen-Sicherheit: Login über Server-Passwort oder 6-stelligen E-Mail-PIN.
  * - Idiotensichere 3-Schritt-Leitplanken:
  *   [1. PDF im Drive] ➔ [2. Vorab-Mail über Vereinskonto] ➔ [3. SEPA-Einzug]
- * - Doppel-Einzugs-Schutz pro Beitragsjahr (2026, 2027, ...).
+ * - Rollierendes Beitragsjahr (ab Folgemonat nach Antrag) & Doppel-Einzugs-Schutz.
  * - Duales SEPA-XML (pain.008.001.08): Lokaler Download für Deutsche Skatbank +
  *   automatische Archivierung im Google Drive inkl. CSV-Einzugsliste.
  * - Zero-Touch Fernwartung: Automatischer Versions-Check (version.json) &
@@ -36,6 +36,182 @@
   };
 
   const CURRENT_YEAR = String(new Date().getFullYear());
+  const GERMAN_MONTH_NAMES = [
+    'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
+    'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'
+  ];
+
+  function pad2(n) {
+    return n < 10 ? ('0' + n) : String(n);
+  }
+
+  function getCurrentYM() {
+    const d = new Date();
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+  }
+
+  function addMonthsYM(ym, delta) {
+    const m = String(ym || '').trim().match(/^(\d{4})-(\d{2})$/);
+    if (!m) return '';
+    const total = (parseInt(m[1], 10) * 12) + (parseInt(m[2], 10) - 1) + (parseInt(delta, 10) || 0);
+    const newYear = Math.floor(total / 12);
+    const newMonth = (total % 12) + 1;
+    return `${newYear}-${pad2(newMonth)}`;
+  }
+
+  function parseDateToYM(val) {
+    if (!val) return '';
+    if (val instanceof Date && !isNaN(val.getTime())) {
+      return `${val.getFullYear()}-${pad2(val.getMonth() + 1)}`;
+    }
+    const str = String(val).trim();
+    if (!str) return '';
+
+    let m = str.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?/);
+    if (m) {
+      const mo = parseInt(m[2], 10);
+      if (mo >= 1 && mo <= 12) return `${m[1]}-${pad2(mo)}`;
+    }
+    m = str.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+    if (m) {
+      const mo = parseInt(m[2], 10);
+      if (mo >= 1 && mo <= 12) return `${m[3]}-${pad2(mo)}`;
+    }
+    m = str.match(/^(\d{1,2})[./](\d{4})$/);
+    if (m) {
+      const mo = parseInt(m[1], 10);
+      if (mo >= 1 && mo <= 12) return `${m[2]}-${pad2(mo)}`;
+    }
+    return '';
+  }
+
+  function normalizeYearMonth(val) {
+    if (!val) return '';
+    if (val instanceof Date && !isNaN(val.getTime())) {
+      return `${val.getFullYear()}-${pad2(val.getMonth() + 1)}`;
+    }
+    const str = String(val).trim();
+    if (!str) return '';
+
+    let m = str.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?$/);
+    if (m) {
+      const mo = parseInt(m[2], 10);
+      if (mo >= 1 && mo <= 12) return `${m[1]}-${pad2(mo)}`;
+    }
+    m = str.match(/^(\d{1,2})[./](\d{4})$/);
+    if (m) {
+      const mo = parseInt(m[1], 10);
+      if (mo >= 1 && mo <= 12) return `${m[2]}-${pad2(mo)}`;
+    }
+    return '';
+  }
+
+  function computeMembershipStartMonth(entryDate) {
+    const entryYM = parseDateToYM(entryDate) || getCurrentYM();
+    return addMonthsYM(entryYM, 1);
+  }
+
+  function deriveNextDueMonth(entryDate, paidYears, explicitNextDueMonth) {
+    const explicitYM = normalizeYearMonth(explicitNextDueMonth);
+    if (explicitYM) return explicitYM;
+
+    const entryYM = parseDateToYM(entryDate) || getCurrentYM();
+    const startYM = addMonthsYM(entryYM, 1);
+    const startParts = startYM.split('-');
+    const startYear = parseInt(startParts[0], 10);
+    const startMonth = parseInt(startParts[1], 10);
+    const entryYear = parseInt(entryYM.split('-')[0], 10);
+
+    let bestYM = startYM;
+    const items = Array.isArray(paidYears)
+      ? paidYears
+      : String(paidYears || '').split(',').map(s => s.trim()).filter(Boolean);
+
+    items.forEach(rawItem => {
+      const item = String(rawItem || '').trim();
+      if (!item) return;
+      let cand = '';
+      let m = item.match(/^(\d{4})-(\d{2})$/);
+      if (m) {
+        cand = addMonthsYM(`${m[1]}-${m[2]}`, 12);
+      } else if ((m = item.match(/^(\d{2})[./](\d{4})\s*[-–]\s*(\d{2})[./](\d{4})$/))) {
+        cand = addMonthsYM(`${m[2]}-${m[1]}`, 12);
+      } else if ((m = item.match(/^(\d{4})$/))) {
+        const yr = parseInt(m[1], 10);
+        if (yr >= startYear) {
+          cand = `${yr + 1}-${pad2(startMonth)}`;
+        } else if (entryYear && yr === entryYear && startYear === entryYear + 1) {
+          cand = `${startYear + 1}-${pad2(startMonth)}`;
+        }
+      }
+      if (cand && cand > bestYM) {
+        bestYM = cand;
+      }
+    });
+
+    return bestYM;
+  }
+
+  function getMemberStartMonth(member) {
+    if (!member) return computeMembershipStartMonth('');
+    return normalizeYearMonth(member.membershipStartMonth) || computeMembershipStartMonth(member.entryDate);
+  }
+
+  function getMemberNextDueMonth(member) {
+    if (!member) return getCurrentYM();
+    const explicit = normalizeYearMonth(member.nextDueMonth);
+    if (explicit) return explicit;
+    return deriveNextDueMonth(member.entryDate, member.paidYears, '');
+  }
+
+  function getDefaultCollectionCutoffYM() {
+    const targetDate = new Date();
+    targetDate.setDate(targetDate.getDate() + 14);
+    return `${targetDate.getFullYear()}-${pad2(targetDate.getMonth() + 1)}`;
+  }
+
+  function formatYMShort(ym) {
+    const m = String(ym || '').match(/^(\d{4})-(\d{2})$/);
+    if (!m) return ym || '–';
+    return `${m[2]}/${m[1]}`;
+  }
+
+  function formatPeriodAscii(startYM) {
+    const endYM = addMonthsYM(startYM, 11);
+    return `${formatYMShort(startYM)}-${formatYMShort(endYM)}`;
+  }
+
+  function formatFirstOfMonthDe(ym) {
+    const m = String(ym || '').match(/^(\d{4})-(\d{2})$/);
+    if (!m) return '01.01.' + CURRENT_YEAR;
+    return `01.${m[2]}.${m[1]}`;
+  }
+
+  function formatPeriodGermanDates(startYM) {
+    const endYM = addMonthsYM(startYM, 11);
+    const mEnd = String(endYM || '').match(/^(\d{4})-(\d{2})$/);
+    if (!mEnd) return formatFirstOfMonthDe(startYM);
+    const lastDay = new Date(parseInt(mEnd[1], 10), parseInt(mEnd[2], 10), 0).getDate();
+    return `${formatFirstOfMonthDe(startYM)} – ${pad2(lastDay)}.${mEnd[2]}.${mEnd[1]}`;
+  }
+
+  function getGermanMonthName(ymOrMonth) {
+    const m = String(ymOrMonth || '').match(/^(\d{4})-(\d{2})$/);
+    const idx = m ? (parseInt(m[2], 10) - 1) : (parseInt(ymOrMonth, 10) - 1);
+    return GERMAN_MONTH_NAMES[idx] || 'Monat';
+  }
+
+  function generateMandateRef(yearStr) {
+    const yr = String(yearStr || CURRENT_YEAR).replace(/[^0-9]/g, '').slice(0, 4) || CURRENT_YEAR;
+    const existingRefs = new Set(
+      (state.members || []).map(m => String(m.mandateRef || '').trim().toUpperCase()).filter(Boolean)
+    );
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const candidate = `WW-${yr}-${Math.floor(1000 + Math.random() * 9000)}`;
+      if (!existingRefs.has(candidate)) return candidate;
+    }
+    return `WW-${yr}-${Math.floor(1000 + Math.random() * 9000)}`;
+  }
 
   // Fallback Demo Data (Only used when Gaston clicks "Offline-Testansicht")
   const DEMO_MEMBERS = [
@@ -63,6 +239,7 @@
       matchedPdfUrl: null,
       mandateRef: "WW-2026-1001",
       paidYears: [],
+      nextDueMonth: "2026-12",
       notes: "Wartet auf Schritt 1 (Antrags-PDF)"
     },
     {
@@ -89,6 +266,7 @@
       matchedPdfUrl: "#pdf-preview",
       mandateRef: "WW-2026-1002",
       paidYears: [],
+      nextDueMonth: "2026-12",
       notes: "Auto-Archiv: PDF liegt vor, bereit für Schritt 2 (Vorab-Mail)"
     },
     {
@@ -115,6 +293,7 @@
       matchedPdfUrl: "#pdf-preview",
       mandateRef: "WW-2026-1003",
       paidYears: [],
+      nextDueMonth: "2026-11",
       notes: "Pre-Notif gesendet am 29.10.2026"
     },
     {
@@ -140,8 +319,9 @@
       matchedPdfName: "2026-10-15_Yilmaz_Fatma_Mitgliedsantrag.pdf",
       matchedPdfUrl: "#pdf-preview",
       mandateRef: "WW-2026-1004",
-      paidYears: ["2026"],
-      notes: "Pre-Notif gesendet am 16.10.2026 · Beitrag 2026 bereits eingezogen"
+      paidYears: ["11/2026-10/2027"],
+      nextDueMonth: "2027-11",
+      notes: "Pre-Notif gesendet am 16.10.2026 · Beitrag 11/2026-10/2027 bereits eingezogen"
     }
   ];
 
@@ -158,8 +338,11 @@
     selectedMemberForPdfUpload: null,
     selectedMemberForManage: null,
     unmaskedIbans: new Set(),
-    sepaCollectionYear: CURRENT_YEAR,
+    sepaCutoffMonth: getDefaultCollectionCutoffYM(),
     sepaSelectedIds: new Set(),
+    lastFetchedAt: 0,
+    paperMandateManuallyEdited: false,
+    paperNextDueManuallyEdited: false,
     customDomainActive: Boolean(config.CUSTOM_DOMAIN_ACTIVE || localStorage.getItem('ww_custom_domain_active') === 'true')
   };
 
@@ -179,6 +362,7 @@
     loginInfoBox: document.getElementById('loginInfoBox'),
     requestEmailPinBtn: document.getElementById('requestEmailPinBtn'),
     enterDemoModeBtn: document.getElementById('enterDemoModeBtn'),
+    loginThemeToggleBtn: document.getElementById('loginThemeToggleBtn'),
 
     connectionStatusBadge: document.getElementById('connectionStatusBadge'),
     connectionStatusLabel: document.getElementById('connectionStatusLabel'),
@@ -187,12 +371,15 @@
     openMaintainerModalBtn: document.getElementById('openMaintainerModalBtn'),
     installAppBtn: document.getElementById('installAppBtn'),
     refreshDataBtn: document.getElementById('refreshDataBtn'),
+    themeToggleBtn: document.getElementById('themeToggleBtn'),
+    themeToggleIcon: document.getElementById('themeToggleIcon'),
+    themeToggleLabel: document.getElementById('themeToggleLabel'),
     logoutBtn: document.getElementById('logoutBtn'),
 
     kpiActiveCount: document.getElementById('kpiActiveCount'),
     kpiAnnualSum: document.getElementById('kpiAnnualSum'),
     kpiPendingCount: document.getElementById('kpiPendingCount'),
-    kpiCurrentYearLabel: document.getElementById('kpiCurrentYearLabel'),
+    kpiCurrentMonthLabel: document.getElementById('kpiCurrentMonthLabel'),
     kpiReadyForSepaCount: document.getElementById('kpiReadyForSepaCount'),
 
     memberSearchInput: document.getElementById('memberSearchInput'),
@@ -236,7 +423,7 @@
     sepaModal: document.getElementById('sepaModal'),
     closeSepaModalBtn: document.getElementById('closeSepaModalBtn'),
     cancelSepaModalBtn: document.getElementById('cancelSepaModalBtn'),
-    sepaCollectionYear: document.getElementById('sepaCollectionYear'),
+    sepaCutoffMonth: document.getElementById('sepaCutoffMonth'),
     sepaExecutionDate: document.getElementById('sepaExecutionDate'),
     sepaSelectedCount: document.getElementById('sepaSelectedCount'),
     sepaTotalSum: document.getElementById('sepaTotalSum'),
@@ -259,6 +446,9 @@
     editFee: document.getElementById('editFee'),
     editEmail: document.getElementById('editEmail'),
     editIban: document.getElementById('editIban'),
+    editMandateRef: document.getElementById('editMandateRef'),
+    editNextDueMonth: document.getElementById('editNextDueMonth'),
+    editPaidYears: document.getElementById('editPaidYears'),
     editNotes: document.getElementById('editNotes'),
     editNewsletterCheck: document.getElementById('editNewsletterCheck'),
     editVolunteerCheck: document.getElementById('editVolunteerCheck'),
@@ -330,7 +520,10 @@
     paperIbanFeedback: document.getElementById('paperIbanFeedback'),
     paperBankName: document.getElementById('paperBankName'),
     paperBic: document.getElementById('paperBic'),
+    paperMandateRef: document.getElementById('paperMandateRef'),
+    regeneratePaperMandateBtn: document.getElementById('regeneratePaperMandateBtn'),
     paperEntryDate: document.getElementById('paperEntryDate'),
+    paperNextDueMonth: document.getElementById('paperNextDueMonth'),
     paperPaidYears: document.getElementById('paperPaidYears'),
     paperNotes: document.getElementById('paperNotes'),
     paperNewsletterCheck: document.getElementById('paperNewsletterCheck'),
@@ -348,18 +541,103 @@
 
   let deferredPrompt = null;
 
+  const THEME_STORAGE_KEY = 'ww_admin_theme';
+
+  function getPreferredTheme() {
+    try {
+      const stored = localStorage.getItem(THEME_STORAGE_KEY);
+      if (stored === 'dark' || stored === 'light') return stored;
+    } catch (e) {}
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      return 'dark';
+    }
+    return 'light';
+  }
+
+  function applyTheme(theme, persist = false) {
+    const isDark = theme === 'dark';
+    if (document.documentElement && document.documentElement.classList) {
+      document.documentElement.classList.toggle('dark', isDark);
+    }
+    const metaTheme = typeof document.querySelector === 'function'
+      ? document.querySelector('meta[name="theme-color"]')
+      : null;
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDark ? '#0c1412' : '#1B4D3E');
+    }
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, isDark ? 'dark' : 'light');
+      } catch (e) {}
+    }
+    syncThemeUi(isDark);
+  }
+
+  function syncThemeUi(isDarkOverride) {
+    const isDark = typeof isDarkOverride === 'boolean'
+      ? isDarkOverride
+      : Boolean(document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('dark'));
+    if (el.themeToggleIcon) el.themeToggleIcon.textContent = isDark ? '☀️' : '🌙';
+    if (el.themeToggleLabel) el.themeToggleLabel.textContent = isDark ? 'Hell' : 'Dunkel';
+    if (el.themeToggleBtn) {
+      el.themeToggleBtn.title = isDark ? 'Zum Hellmodus wechseln' : 'Zum Dunkelmodus wechseln';
+      el.themeToggleBtn.setAttribute('aria-pressed', String(isDark));
+    }
+    if (el.loginThemeToggleBtn) {
+      el.loginThemeToggleBtn.textContent = isDark ? '☀️ Hellmodus' : '🌙 Dunkelmodus';
+      el.loginThemeToggleBtn.setAttribute('aria-pressed', String(isDark));
+    }
+  }
+
+  function toggleTheme() {
+    const isCurrentlyDark = Boolean(
+      document.documentElement &&
+      document.documentElement.classList &&
+      document.documentElement.classList.contains('dark')
+    );
+    applyTheme(isCurrentlyDark ? 'light' : 'dark', true);
+  }
+
+  function setupThemeSync() {
+    applyTheme(getPreferredTheme(), false);
+
+    window.addEventListener('storage', (e) => {
+      if (e && e.key === THEME_STORAGE_KEY && (e.newValue === 'dark' || e.newValue === 'light')) {
+        applyTheme(e.newValue, false);
+      }
+    });
+
+    if (typeof window.matchMedia === 'function') {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const onOsThemeChange = (e) => {
+        let hasOverride = false;
+        try {
+          const s = localStorage.getItem(THEME_STORAGE_KEY);
+          hasOverride = (s === 'dark' || s === 'light');
+        } catch (err) {}
+        if (!hasOverride) {
+          applyTheme(e.matches ? 'dark' : 'light', false);
+        }
+      };
+      if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onOsThemeChange);
+      else if (typeof mq.addListener === 'function') mq.addListener(onOsThemeChange);
+    }
+  }
+
   /**
    * Initialize Portal
    */
   function init() {
+    setupThemeSync();
     setupGlobalErrorTelemetry();
     setupEventListeners();
     registerServiceWorker();
     setupPwaInstall();
     checkRemoteVersionUpdate();
 
-    // Update year labels
-    if (el.kpiCurrentYearLabel) el.kpiCurrentYearLabel.textContent = CURRENT_YEAR;
+    // Update year & month labels
+    const defaultCutoff = getDefaultCollectionCutoffYM();
+    if (el.kpiCurrentMonthLabel) el.kpiCurrentMonthLabel.textContent = formatYMShort(defaultCutoff);
     document.querySelectorAll('.kpiYearText').forEach(node => {
       node.textContent = CURRENT_YEAR;
     });
@@ -403,6 +681,9 @@
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       checkRemoteVersionUpdate();
+      if (state.isAuthenticated && !state.isDemoMode && (Date.now() - state.lastFetchedAt > 60000)) {
+        fetchMembers({ silent: true });
+      }
     }
   });
 
@@ -593,17 +874,23 @@
   /**
    * Fetch Members & Locked Folder Links
    */
-  async function fetchMembers() {
+  async function fetchMembers(options) {
+    const opts = options || {};
+    const silent = Boolean(opts.silent);
+
     if (state.isDemoMode) {
       renderAll();
-      return;
+      return true;
     }
 
     try {
-      showToast('Synchronisiere mit Google Sheets & Google Drive...', 'info');
+      if (!silent) {
+        showToast('Synchronisiere mit Google Sheets & Google Drive...', 'info');
+      }
       const res = await callBackendApi({ action: 'getMembers' });
       if (res && Array.isArray(res.members)) {
         state.members = res.members;
+        state.lastFetchedAt = Date.now();
         if (res.folderUrls) {
           state.folderUrls = res.folderUrls;
           updateFolderModalLinks();
@@ -613,11 +900,16 @@
           localStorage.setItem('ww_custom_domain_active', String(res.customDomainActive));
         }
         renderAll();
-        showToast('Mitglieder & Drive-PDFs erfolgreich abgeglichen!', 'success');
+        if (!silent) {
+          showToast('Mitglieder & Drive-PDFs erfolgreich abgeglichen!', 'success');
+        }
+        return true;
       }
+      return false;
     } catch (err) {
       console.warn('Fehler beim Abruf:', err);
       showToast('Verbindungsproblem: ' + err.message, 'warning');
+      return false;
     }
   }
 
@@ -660,11 +952,11 @@
   }
 
   /**
-   * Step 3 Helper: Check if Member has already paid for a given year
+   * Step 3 Helper: Check if Member is due on or before cutoffYM ('YYYY-MM')
    */
-  function memberHasPaidYear(member, yearStr) {
-    const yrs = Array.isArray(member.paidYears) ? member.paidYears : [];
-    return yrs.includes(String(yearStr));
+  function memberIsDueForMonth(member, cutoffYM) {
+    const nextDue = getMemberNextDueMonth(member);
+    return Boolean(nextDue && cutoffYM && nextDue <= cutoffYM);
   }
 
   /**
@@ -710,11 +1002,13 @@
     const active = state.members.filter(m => m.status === 'Aktiv');
     const pending = state.members.filter(m => m.status !== 'Aktiv' && m.status !== 'Gekündigt');
     const totalSum = active.reduce((sum, m) => sum + parseFloat(m.fee || 24), 0);
-    const readyForSepa = active.filter(m => memberHasPdf(m) && !memberHasPaidYear(m, CURRENT_YEAR));
+    const cutoffYM = getDefaultCollectionCutoffYM();
+    const readyForSepa = active.filter(m => memberHasPdf(m) && isValidIbanChecksum(m.iban) && memberIsDueForMonth(m, cutoffYM));
 
     if (el.kpiActiveCount) el.kpiActiveCount.textContent = active.length;
     if (el.kpiAnnualSum) el.kpiAnnualSum.textContent = formatCurrency(totalSum);
     if (el.kpiPendingCount) el.kpiPendingCount.textContent = pending.length;
+    if (el.kpiCurrentMonthLabel) el.kpiCurrentMonthLabel.textContent = formatYMShort(cutoffYM);
     if (el.kpiReadyForSepaCount) el.kpiReadyForSepaCount.textContent = readyForSepa.length;
   }
 
@@ -779,7 +1073,10 @@
       const hasPdf = memberHasPdf(member);
       const isActive = memberIsActive(member);
       const isCancelled = member.status === 'Gekündigt';
-      const paidThisYear = memberHasPaidYear(member, CURRENT_YEAR);
+      const nextDueYM = getMemberNextDueMonth(member);
+      const startYM = getMemberStartMonth(member);
+      const currentYM = getCurrentYM();
+      const hasPaidHistory = Array.isArray(member.paidYears) && member.paidYears.length > 0;
 
       // --- SCHRITT 1 HTML: Antrags-PDF im Google Drive ---
       let step1Html = '';
@@ -872,28 +1169,38 @@
         `;
       }
 
-      // --- SCHRITT 3 HTML: Jahresbeitrag SEPA-Einzug ---
+      // --- SCHRITT 3 HTML: Rollierender Jahresbeitrag SEPA-Einzug ---
       let step3Html = '';
       if (isCancelled) {
         step3Html = `<span class="text-[11px] text-rose-700 font-bold">⛔ SEPA-Mandat gesperrt</span>`;
       } else if (!isActive || !hasPdf) {
         step3Html = `<span class="text-[11px] text-slate-400">🔒 Erst nach Schritt 2</span>`;
-      } else if (paidThisYear) {
+      } else if (nextDueYM <= currentYM) {
+        step3Html = `
+          <div class="space-y-0.5">
+            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-900">
+              ⏳ Fällig (${formatYMShort(nextDueYM)})
+            </span>
+            <div class="text-[10px] text-slate-500">Wird im SEPA-XML berücksichtigt</div>
+          </div>
+        `;
+      } else if (hasPaidHistory || nextDueYM > startYM) {
+        const coveredUntilYM = addMonthsYM(nextDueYM, -1);
         step3Html = `
           <div class="space-y-0.5">
             <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-900">
-              ✅ ${CURRENT_YEAR} eingezogen
+              ✅ Bezahlt bis ${formatYMShort(coveredUntilYM)}
             </span>
-            <div class="text-[10px] text-slate-400">Vor Doppel-Einzug geschützt</div>
+            <div class="text-[10px] text-slate-400">Nächster Einzug: ${formatYMShort(nextDueYM)}</div>
           </div>
         `;
       } else {
         step3Html = `
           <div class="space-y-0.5">
-            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-900">
-              ⏳ Bereit für Einzug ${CURRENT_YEAR}
+            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-900">
+              🗓️ Einzug ab ${formatYMShort(nextDueYM)}
             </span>
-            <div class="text-[10px] text-slate-500">Wird im SEPA-XML berücksichtigt</div>
+            <div class="text-[10px] text-slate-500">Mitgliedschaft ab ${formatFirstOfMonthDe(nextDueYM)}</div>
           </div>
         `;
       }
@@ -1027,6 +1334,8 @@
         const res = await callBackendApi({
           action: 'uploadMemberPdf',
           rowNumber: member.rowNumber,
+          email: member.email,
+          mandateRef: member.mandateRef || member.id,
           lastName: member.lastName,
           firstName: member.firstName,
           docType: 'Mitgliedsantrag',
@@ -1101,6 +1410,10 @@
     const mandateRef = member.mandateRef || member.id;
     const feeStr = formatCurrency(member.fee || 24);
     const maskedIban = maskIban(member.iban);
+    const dueYM = getMemberNextDueMonth(member);
+    const periodDe = formatPeriodGermanDates(dueYM);
+    const firstDueDe = formatFirstOfMonthDe(dueYM);
+    const dueMonthName = getGermanMonthName(dueYM);
 
     const subject = `Willkommen im Förderverein der Kita Weserwichtel e.V. – Aufnahmebestätigung & SEPA-Information (${mandateRef})`;
     const body = `Liebe/r ${member.firstName} ${member.lastName},
@@ -1117,7 +1430,8 @@ Ihre Mandatsreferenz:           ${mandateRef}
 Zahlungspflichtige/r:           ${member.accountHolder || (member.firstName + ' ' + member.lastName)}
 Bankverbindung (IBAN):          ${maskedIban} (${member.bankName || 'Bank'})
 Jahresbeitrag:                  ${feeStr}
-Einzugstermin:                  Jährlich zum 15. März (bzw. nächster Bankarbeitstag)
+Mitgliedschaftszeitraum:        ${periodDe} (jährliche Verlängerung)
+Einzugstermin:                  Ab ${firstDueDe} (bzw. nächster Bankarbeitstag), danach jährlich im ${dueMonthName}
 
 Hinweis: Der Mitgliedsbeitrag wird im Rahmen des SEPA-Basislastschriftverfahrens von Ihrem angegebenen Konto eingezogen. Bitte sorgen Sie zum Fälligkeitstag für ausreichende Kontodeckung.
 
@@ -1312,9 +1626,25 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
   /**
    * Step 3 Execution: Deutsche Skatbank SEPA XML (pain.008.001.08) + Dual Drive Archive + Double-Debit Protection
    */
-  function openSepaModal() {
-    if (el.sepaCollectionYear) {
-      state.sepaCollectionYear = el.sepaCollectionYear.value || CURRENT_YEAR;
+  async function openSepaModal() {
+    if (!state.isDemoMode && el.openSepaModalBtn) {
+      const origHtml = el.openSepaModalBtn.innerHTML;
+      el.openSepaModalBtn.disabled = true;
+      el.openSepaModalBtn.innerHTML = '<span>⏳ Lade aktuelle Liste...</span>';
+      try {
+        await fetchMembers({ silent: true });
+      } finally {
+        el.openSepaModalBtn.disabled = false;
+        el.openSepaModalBtn.innerHTML = origHtml;
+      }
+    }
+
+    const defaultCutoff = getDefaultCollectionCutoffYM();
+    if (el.sepaCutoffMonth) {
+      if (!el.sepaCutoffMonth.value) el.sepaCutoffMonth.value = defaultCutoff;
+      state.sepaCutoffMonth = el.sepaCutoffMonth.value || defaultCutoff;
+    } else {
+      state.sepaCutoffMonth = defaultCutoff;
     }
 
     const targetDate = new Date();
@@ -1323,15 +1653,15 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
       el.sepaExecutionDate.value = targetDate.toISOString().slice(0, 10);
     }
 
-    autoSelectEligibleMembersForYear(state.sepaCollectionYear);
+    autoSelectEligibleMembersForMonth(state.sepaCutoffMonth);
     renderSepaModalList();
     el.sepaModal.classList.remove('hidden');
   }
 
-  function autoSelectEligibleMembersForYear(yearStr) {
+  function autoSelectEligibleMembersForMonth(cutoffYM) {
     state.sepaSelectedIds.clear();
     state.members.forEach(m => {
-      if (m.status === 'Aktiv' && memberHasPdf(m) && !memberHasPaidYear(m, yearStr) && isValidIbanChecksum(m.iban)) {
+      if (m.status === 'Aktiv' && memberHasPdf(m) && isValidIbanChecksum(m.iban) && memberIsDueForMonth(m, cutoffYM)) {
         state.sepaSelectedIds.add(m.id);
       }
     });
@@ -1345,7 +1675,7 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     if (!el.sepaMemberList) return;
     el.sepaMemberList.innerHTML = '';
 
-    const yearStr = state.sepaCollectionYear;
+    const cutoffYM = state.sepaCutoffMonth || getDefaultCollectionCutoffYM();
     let totalSum = 0;
     let selectedCount = 0;
 
@@ -1354,9 +1684,10 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
 
       const hasPdf = memberHasPdf(member);
       const isActive = memberIsActive(member);
-      const alreadyPaid = memberHasPaidYear(member, yearStr);
       const ibanOk = isValidIbanChecksum(member.iban);
-      const isEligible = hasPdf && isActive && !alreadyPaid && ibanOk;
+      const nextDueYM = getMemberNextDueMonth(member);
+      const isDue = memberIsDueForMonth(member, cutoffYM);
+      const isEligible = hasPdf && isActive && ibanOk && isDue;
 
       const isChecked = state.sepaSelectedIds.has(member.id);
       const feeNum = parseFloat(member.fee || 24);
@@ -1366,14 +1697,15 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
       }
 
       let statusNote = '';
-      if (alreadyPaid) {
-        statusNote = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">✅ Bereits ${yearStr} eingezogen</span>`;
-      } else if (!hasPdf || !isActive) {
+      if (!hasPdf || !isActive) {
         statusNote = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">🔒 Noch nicht freigegeben (Schritt 1/2 fehlt)</span>`;
       } else if (!ibanOk) {
         statusNote = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-800">⚠️ IBAN-Prüfsumme ungültig</span>`;
+      } else if (!isDue) {
+        const coveredUntilYM = addMonthsYM(nextDueYM, -1);
+        statusNote = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">✅ Bezahlt bis ${formatYMShort(coveredUntilYM)} (Nächster: ${formatYMShort(nextDueYM)})</span>`;
       } else {
-        statusNote = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-900">Einzugsbereit ${yearStr}</span>`;
+        statusNote = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-900">⏳ Fällig ${formatYMShort(nextDueYM)} (${formatPeriodAscii(nextDueYM)})</span>`;
       }
 
       const row = document.createElement('label');
@@ -1382,7 +1714,7 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
         <div class="flex items-center gap-3">
           <input type="checkbox" value="${member.id}" class="sepa-member-checkbox rounded border-slate-300 text-[#1B4D3E]" ${isChecked ? 'checked' : ''} ${(!hasPdf || !isActive || !ibanOk) ? 'disabled' : ''} />
           <div>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
               <span class="font-bold text-slate-900">${escapeHtml(member.lastName)}, ${escapeHtml(member.firstName)}</span>
               ${statusNote}
             </div>
@@ -1409,17 +1741,23 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
   }
 
   async function handleDownloadAndArchiveSepaXml() {
-    const selectedMembers = state.members.filter(m => state.sepaSelectedIds.has(m.id));
+    const selectedMembers = state.members.filter(m =>
+      state.sepaSelectedIds.has(m.id) &&
+      m.status === 'Aktiv' &&
+      memberHasPdf(m) &&
+      isValidIbanChecksum(m.iban)
+    );
     if (selectedMembers.length === 0) {
-      alert('Bitte wählen Sie mindestens ein fälliges Mitglied für den SEPA-Einzug aus.');
+      alert('Bitte wählen Sie mindestens ein fälliges, aktives Mitglied mit gültiger IBAN für den SEPA-Einzug aus.');
       return;
     }
 
-    const yearStr = state.sepaCollectionYear;
     const executionDate = (el.sepaExecutionDate && el.sepaExecutionDate.value) || new Date().toISOString().slice(0, 10);
+    const execYear = executionDate.slice(0, 4) || CURRENT_YEAR;
+    const cutoffYM = state.sepaCutoffMonth || getDefaultCollectionCutoffYM();
     const totalAmount = selectedMembers.reduce((sum, m) => sum + parseFloat(m.fee || 24), 0).toFixed(2);
     const nowIso = new Date().toISOString().replace(/\.\d+Z$/, '');
-    const messageId = `WW-${yearStr}-${Date.now()}`;
+    const messageId = `WW-${cutoffYM.replace('-', '')}-${Date.now()}`;
     const pmtInfId = `PMT-${messageId}`;
 
     // 1. Build ISO 20022 pain.008.001.08 XML (Deutsche Kreditwirtschaft / Atruvia / Skatbank Standard)
@@ -1479,15 +1817,19 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
       </CdtrSchmeId>`;
 
     // Also build CSV Audit Summary for the Kassenprüfung
-    let csvLines = ['Mandatsreferenz;Nachname;Vorname;Kind;IBAN;BIC;Betrag_EUR;Beitragsjahr;Faelligkeitsdatum'];
+    let csvLines = ['Mandatsreferenz;Nachname;Vorname;Kind;IBAN;BIC;Betrag_EUR;Beitragszeitraum;Faelligkeitsdatum;Naechster_Einzug'];
+    const collectedPayload = [];
 
     selectedMembers.forEach((m, idx) => {
       const amount = parseFloat(m.fee || 24).toFixed(2);
       const mndtId = m.mandateRef || m.id;
       const rawDate = (m.entryDate ? m.entryDate.slice(0, 10) : executionDate);
       const signatureDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : executionDate;
-      const endToEndId = `WW-${yearStr}-${idx + 1}`;
-      const remInfo = `Jahresbeitrag ${yearStr} Foerderverein Kita Weserwichtel e.V.`;
+      const dueYM = getMemberNextDueMonth(m);
+      const periodAscii = formatPeriodAscii(dueYM);
+      const newNextDueYM = addMonthsYM(dueYM, 12);
+      const endToEndId = `WW-${dueYM.replace('-', '')}-${idx + 1}`;
+      const remInfo = `Jahresbeitrag ${periodAscii} Foerderverein Kita Weserwichtel e.V.`;
       const memberBic = cleanBic(m.bic || '');
       const dbtrAgtFinInstnXml = memberBic.length >= 8
         ? `<BICFI>${escapeXml(memberBic)}</BICFI>`
@@ -1524,7 +1866,14 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
         </RmtInf>
       </DrctDbtTxInf>`;
 
-      csvLines.push(`${mndtId};${m.lastName};${m.firstName};${m.childName || ''};${cleanIban(m.iban)};${memberBic};${amount};${yearStr};${executionDate}`);
+      csvLines.push(`${mndtId};${m.lastName};${m.firstName};${m.childName || ''};${cleanIban(m.iban)};${memberBic};${amount};${periodAscii};${executionDate};${newNextDueYM}`);
+      collectedPayload.push({
+        rowNumber: m.rowNumber,
+        mandateRef: mndtId,
+        email: m.email,
+        periodLabel: periodAscii,
+        nextDueMonth: newNextDueYM
+      });
     });
 
     xml += `
@@ -1533,7 +1882,7 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
 </Document>`;
 
     // 2. Download XML locally for immediate upload into Skatbank Online-Banking
-    const sumClean = totalAmount.replace('.', '_');
+    const sumClean = totalAmount.replace('.', '-');
     const fileName = `${executionDate}_SEPA_Lastschrift_Skatbank_${selectedMembers.length}Mitglieder_${sumClean}EUR.xml`;
     const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -1545,7 +1894,7 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 
-    // 3. Archive in Google Drive & Mark Selected Members as Collected for `yearStr`
+    // 3. Archive in Google Drive & Advance Nächster Einzug by +12 Months
     const markCollected = el.sepaMarkCollectedCheck ? el.sepaMarkCollectedCheck.checked : true;
     el.downloadSepaXmlBtn.disabled = true;
     el.downloadSepaXmlBtn.textContent = '⏳ Archiviere im Google Drive...';
@@ -1554,27 +1903,35 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
       if (!state.isDemoMode) {
         await callBackendApi({
           action: 'archiveSepaBatch',
-          collectionYear: yearStr,
+          collectionYear: execYear,
+          executionDate: executionDate,
           memberCount: selectedMembers.length,
           totalSum: totalAmount,
           xmlContent: xml,
           csvSummary: csvLines.join('\r\n'),
           markAsCollected: markCollected,
+          collectedMembers: collectedPayload,
           memberEmails: selectedMembers.map(m => m.email)
         });
       }
 
       if (markCollected) {
-        selectedMembers.forEach(m => {
+        selectedMembers.forEach((m, i) => {
+          const item = collectedPayload[i];
           if (!Array.isArray(m.paidYears)) m.paidYears = [];
-          if (!m.paidYears.includes(yearStr)) m.paidYears.push(yearStr);
+          if (item && item.periodLabel && !m.paidYears.includes(item.periodLabel)) {
+            m.paidYears.push(item.periodLabel);
+          }
+          if (item && item.nextDueMonth) {
+            m.nextDueMonth = item.nextDueMonth;
+          }
         });
         saveDemoState();
       }
 
       renderAll();
       closeSepaModal();
-      showToast(`SEPA-XML heruntergeladen & sicher in 03_FINANZEN_&_BUCHHALTUNG/${yearStr}/ archiviert!`, 'success');
+      showToast(`SEPA-XML heruntergeladen & sicher in 03_FINANZEN_&_BUCHHALTUNG/${execYear}/ archiviert!`, 'success');
     } catch (err) {
       showToast('XML heruntergeladen, aber Drive-Archivierung meldete: ' + err.message, 'warning');
     } finally {
@@ -1618,6 +1975,11 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     el.editFee.value = parseFloat(member.fee || 24).toFixed(2);
     el.editEmail.value = member.email || '';
     el.editIban.value = member.iban || '';
+    if (el.editMandateRef) el.editMandateRef.value = member.mandateRef || '';
+    if (el.editNextDueMonth) el.editNextDueMonth.value = getMemberNextDueMonth(member);
+    if (el.editPaidYears) {
+      el.editPaidYears.value = Array.isArray(member.paidYears) ? member.paidYears.join(', ') : String(member.paidYears || '');
+    }
     el.editNotes.value = member.notes || '';
 
     const consents = resolveMemberConsents(member);
@@ -1675,12 +2037,20 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     const newsletterVal = Boolean(el.editNewsletterCheck && el.editNewsletterCheck.checked);
     const volunteerVal = Boolean(el.editVolunteerCheck && el.editVolunteerCheck.checked);
     const emailCommsVal = Boolean(el.editEmailCommsCheck && el.editEmailCommsCheck.checked);
+    const newMandateRef = el.editMandateRef ? el.editMandateRef.value.trim() : (member.mandateRef || member.id);
+    const newNextDueMonth = el.editNextDueMonth ? el.editNextDueMonth.value.trim() : getMemberNextDueMonth(member);
+    const newPaidYearsRaw = el.editPaidYears ? el.editPaidYears.value.trim() : '';
+    const newPaidYearsArr = newPaidYearsRaw ? newPaidYearsRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+    const originalEmail = member.email || '';
+    const originalMandateRef = member.mandateRef || '';
 
     try {
       if (!state.isDemoMode) {
         await callBackendApi({
           action: 'updateOrCancelMember',
           rowNumber: member.rowNumber,
+          originalEmail: originalEmail,
+          originalMandateRef: originalMandateRef,
           email: el.editEmail.value.trim(),
           firstName: el.editFirstName.value.trim(),
           lastName: el.editLastName.value.trim(),
@@ -1688,6 +2058,9 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
           childGroup: el.editChildGroup.value.trim(),
           fee: el.editFee.value,
           iban: newIban,
+          mandateRef: newMandateRef || (member.mandateRef || member.id),
+          nextDueMonth: newNextDueMonth,
+          paidYears: newPaidYearsRaw,
           notes: el.editNotes.value.trim(),
           newsletter: newsletterVal,
           volunteerActions: volunteerVal,
@@ -1697,8 +2070,7 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
           noteAddition: isCancelling ? 'Gekündigt / SEPA gesperrt' : '',
           sendCancellationEmail: sendCancelEmail,
           cancellationSubject: cancelSubject,
-          cancellationBody: cancelBody,
-          mandateRef: member.mandateRef || member.id
+          cancellationBody: cancelBody
         });
       }
 
@@ -1709,6 +2081,9 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
       member.fee = parseFloat(el.editFee.value || 24).toFixed(2);
       member.email = el.editEmail.value.trim();
       member.iban = newIban;
+      if (newMandateRef) member.mandateRef = newMandateRef;
+      if (newNextDueMonth) member.nextDueMonth = newNextDueMonth;
+      member.paidYears = newPaidYearsArr;
       member.notes = el.editNotes.value.trim();
       member.newsletter = newsletterVal;
       member.volunteerActions = volunteerVal;
@@ -1852,19 +2227,44 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     }
   }
 
+  function syncPaperAutoFields() {
+    const entryDate = (el.paperEntryDate && el.paperEntryDate.value) || new Date().toISOString().split('T')[0];
+    const entryYear = entryDate.slice(0, 4) || CURRENT_YEAR;
+    const paidYearsStr = el.paperPaidYears ? el.paperPaidYears.value.trim() : '';
+
+    if (el.paperMandateRef && !state.paperMandateManuallyEdited) {
+      const currentVal = el.paperMandateRef.value.trim();
+      const suffixMatch = currentVal.match(/^WW-\d{4}-(\d{4})$/i);
+      if (suffixMatch) {
+        el.paperMandateRef.value = `WW-${entryYear}-${suffixMatch[1]}`;
+      } else {
+        el.paperMandateRef.value = generateMandateRef(entryYear);
+      }
+    }
+
+    if (el.paperNextDueMonth && !state.paperNextDueManuallyEdited) {
+      el.paperNextDueMonth.value = deriveNextDueMonth(entryDate, paidYearsStr, '');
+    }
+  }
+
   function openPaperScanModal() {
     state.paperFile = null;
+    state.paperMandateManuallyEdited = false;
+    state.paperNextDueManuallyEdited = false;
     if (el.paperScanForm) el.paperScanForm.reset();
     if (el.paperFileInput) el.paperFileInput.value = '';
 
     // Default values
+    const todayIso = new Date().toISOString().split('T')[0];
+    if (el.paperEntryDate) el.paperEntryDate.value = todayIso;
     if (el.paperTypeNew) el.paperTypeNew.checked = true;
     updatePaperTypeUI();
 
-    const todayIso = new Date().toISOString().split('T')[0];
-    if (el.paperEntryDate) el.paperEntryDate.value = todayIso;
     if (el.paperFee) el.paperFee.value = '24';
     if (el.paperCity) el.paperCity.value = '12059 Berlin';
+    if (el.paperMandateRef) el.paperMandateRef.value = generateMandateRef(todayIso.slice(0, 4));
+    syncPaperAutoFields();
+
     if (el.paperNewsletterCheck) el.paperNewsletterCheck.checked = false;
     if (el.paperVolunteerCheck) el.paperVolunteerCheck.checked = false;
     if (el.paperEmailCommsCheck) el.paperEmailCommsCheck.checked = true;
@@ -1911,6 +2311,7 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
         el.paperNotes.value = '';
       }
     }
+    syncPaperAutoFields();
   }
 
   function resetPaperFile() {
@@ -2147,8 +2548,11 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
 
     const isOld = el.paperTypeOld && el.paperTypeOld.checked;
     const entryDate = el.paperEntryDate.value || new Date().toISOString().split('T')[0];
+    const entryYear = entryDate.slice(0, 4) || CURRENT_YEAR;
     const feeVal = parseFloat(el.paperFee.value || 24).toFixed(2);
     const paidYearsVal = el.paperPaidYears ? el.paperPaidYears.value.trim() : '';
+    const mandateRefVal = (el.paperMandateRef && el.paperMandateRef.value.trim()) || generateMandateRef(entryYear);
+    const nextDueVal = (el.paperNextDueMonth && el.paperNextDueMonth.value.trim()) || deriveNextDueMonth(entryDate, paidYearsVal, '');
     const newsletterVal = Boolean(el.paperNewsletterCheck && el.paperNewsletterCheck.checked);
     const volunteerVal = Boolean(el.paperVolunteerCheck && el.paperVolunteerCheck.checked);
     const emailCommsVal = Boolean(el.paperEmailCommsCheck && el.paperEmailCommsCheck.checked);
@@ -2158,7 +2562,7 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     el.savePaperMemberBtn.innerHTML = '<span>⏳ Speichere & lege im Drive ab...</span>';
 
     try {
-      let createdMandateRef = '';
+      let createdMandateRef = mandateRefVal;
       let savedFileName = '';
 
       if (!state.isDemoMode) {
@@ -2169,7 +2573,7 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
           email: el.paperEmail.value.trim(),
           phone: el.paperPhone.value.trim(),
           street: el.paperAddress.value.trim(),
-          zip: (el.paperCity.value.match(/\b\d{5}\b/) || ['12059'])[0],
+          zip: '',
           city: el.paperCity.value.trim(),
           childName: el.paperChildName.value.trim(),
           childGroup: el.paperChildGroup.value,
@@ -2178,6 +2582,8 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
           iban: iban,
           bic: el.paperBic.value.trim(),
           bankName: el.paperBankName.value.trim(),
+          mandateRef: mandateRefVal,
+          nextDueMonth: nextDueVal,
           isOldMember: isOld,
           status: isOld ? 'Aktiv' : 'Neu eingegangen',
           entryDate: entryDate,
@@ -2191,13 +2597,12 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
         };
 
         const res = await callBackendApi(payload);
-        createdMandateRef = res.mandateRef || '';
+        createdMandateRef = res.mandateRef || mandateRefVal;
         savedFileName = res.fileName || '';
         await fetchMembers();
       } else {
         // Demo Mode Fallback
-        const year = entryDate.slice(0, 4) || CURRENT_YEAR;
-        createdMandateRef = `WW-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
+        createdMandateRef = mandateRefVal;
         savedFileName = `${entryDate}_${lastName}_${firstName}_Mitgliedsantrag.pdf`;
 
         const newDemoMember = {
@@ -2223,7 +2628,8 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
           matchedPdfName: state.paperFile ? savedFileName : null,
           matchedPdfUrl: state.paperFile ? '#pdf-preview' : null,
           mandateRef: createdMandateRef,
-          paidYears: paidYearsVal ? paidYearsVal.split(',').map(s => s.trim()) : (isOld ? ['2024', '2025'] : []),
+          paidYears: paidYearsVal ? paidYearsVal.split(',').map(s => s.trim()).filter(Boolean) : (isOld ? ['2024', '2025'] : []),
+          nextDueMonth: nextDueVal,
           newsletter: newsletterVal,
           volunteerActions: volunteerVal,
           emailNotifications: emailCommsVal,
@@ -2270,6 +2676,27 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     if (el.paperIban) el.paperIban.addEventListener('input', handlePaperIbanInput);
     if (el.paperTypeNew) el.paperTypeNew.addEventListener('change', updatePaperTypeUI);
     if (el.paperTypeOld) el.paperTypeOld.addEventListener('change', updatePaperTypeUI);
+    if (el.paperEntryDate) el.paperEntryDate.addEventListener('change', syncPaperAutoFields);
+    if (el.paperPaidYears) el.paperPaidYears.addEventListener('input', syncPaperAutoFields);
+    if (el.paperMandateRef) {
+      el.paperMandateRef.addEventListener('input', () => {
+        state.paperMandateManuallyEdited = Boolean(el.paperMandateRef.value.trim());
+      });
+    }
+    if (el.paperNextDueMonth) {
+      el.paperNextDueMonth.addEventListener('change', () => {
+        state.paperNextDueManuallyEdited = Boolean(el.paperNextDueMonth.value);
+      });
+    }
+    if (el.regeneratePaperMandateBtn) {
+      el.regeneratePaperMandateBtn.addEventListener('click', () => {
+        const entryDate = (el.paperEntryDate && el.paperEntryDate.value) || new Date().toISOString().split('T')[0];
+        state.paperMandateManuallyEdited = false;
+        if (el.paperMandateRef) {
+          el.paperMandateRef.value = generateMandateRef(entryDate.slice(0, 4));
+        }
+      });
+    }
     if (el.paperScanForm) el.paperScanForm.addEventListener('submit', handleSavePaperScan);
 
     if (el.paperFileInput) {
@@ -2373,17 +2800,22 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     if (el.openSepaModalBtn) el.openSepaModalBtn.addEventListener('click', openSepaModal);
     if (el.closeSepaModalBtn) el.closeSepaModalBtn.addEventListener('click', closeSepaModal);
     if (el.cancelSepaModalBtn) el.cancelSepaModalBtn.addEventListener('click', closeSepaModal);
-    if (el.sepaCollectionYear) {
-      el.sepaCollectionYear.addEventListener('change', (e) => {
-        state.sepaCollectionYear = e.target.value;
-        document.querySelectorAll('.kpiYearText').forEach(n => { n.textContent = state.sepaCollectionYear; });
-        autoSelectEligibleMembersForYear(state.sepaCollectionYear);
+    if (el.sepaCutoffMonth) {
+      el.sepaCutoffMonth.addEventListener('change', (e) => {
+        state.sepaCutoffMonth = e.target.value || getDefaultCollectionCutoffYM();
+        autoSelectEligibleMembersForMonth(state.sepaCutoffMonth);
         renderSepaModalList();
+      });
+    }
+    if (el.sepaExecutionDate) {
+      el.sepaExecutionDate.addEventListener('change', (e) => {
+        const yr = (e.target.value || '').slice(0, 4) || CURRENT_YEAR;
+        document.querySelectorAll('.kpiYearText').forEach(n => { n.textContent = yr; });
       });
     }
     if (el.selectAllSepaBtn) {
       el.selectAllSepaBtn.addEventListener('click', () => {
-        autoSelectEligibleMembersForYear(state.sepaCollectionYear);
+        autoSelectEligibleMembersForMonth(state.sepaCutoffMonth || getDefaultCollectionCutoffYM());
         renderSepaModalList();
       });
     }
@@ -2426,6 +2858,8 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     if (el.loadSystemLogsBtn) el.loadSystemLogsBtn.addEventListener('click', handleLoadSystemLogs);
     if (el.toggleCustomDomainBtn) el.toggleCustomDomainBtn.addEventListener('click', handleToggleCustomDomain);
     if (el.saveAdminPasswordBtn) el.saveAdminPasswordBtn.addEventListener('click', handleSaveAdminPassword);
+    if (el.themeToggleBtn) el.themeToggleBtn.addEventListener('click', toggleTheme);
+    if (el.loginThemeToggleBtn) el.loginThemeToggleBtn.addEventListener('click', toggleTheme);
   }
 
   /**

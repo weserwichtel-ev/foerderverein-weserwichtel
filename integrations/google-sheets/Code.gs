@@ -41,7 +41,8 @@ const SHEET_HEADERS = [
   'Eingezogene Beitragsjahre',  // T (20)
   'Mailverteiler (Newsletter)', // U (21)
   'Aktionen-Mithilfe',          // V (22)
-  'E-Mail-Mitteilungen'         // W (23)
+  'E-Mail-Mitteilungen',        // W (23)
+  'Nächster Einzug'             // X (24)
 ];
 
 const VEREIN_GMAIL = 'foerdervereinweserwichtel@gmail.com';
@@ -540,7 +541,8 @@ function handleGetMembers() {
 
   const numCols = Math.max(sheet.getLastColumn(), SHEET_HEADERS.length);
   const data = sheet.getRange(2, 1, lastRow - 1, numCols).getValues();
-  const drivePdfFiles = listFilesInFolder(folders.antragsPdfsRoot || folders.antragsPdfs);
+  const driveListing = listFilesInFolder(folders.antragsPdfsRoot || folders.antragsPdfs);
+  const drivePdfFiles = driveListing.files;
 
   const members = data.map((row, index) => {
     const rowNumber = index + 2;
@@ -551,14 +553,22 @@ function handleGetMembers() {
     const mandateRef = existingMandateRef || ('WW-' + new Date().getFullYear() + '-' + (1000 + rowNumber));
     const paidYearsStr = String(row[19] || '').trim();
     const paidYears = paidYearsStr ? paidYearsStr.split(',').map(s => s.trim()).filter(Boolean) : [];
+    const notesStr = String(row[17] || '').trim();
 
     // PDF-Abgleich mit dem erzwungenen Ordner 'Eingegangene_Mitgliedsantraege_PDFs'
-    const matched = matchPdfForMember(lastName, firstName, mandateRef, drivePdfFiles);
+    const matched = matchPdfForMember(lastName, firstName, mandateRef, notesStr, drivePdfFiles);
     const rawPdfCol = String(row[16] || '').trim();
-    const notesStr = String(row[17] || '').trim();
+    let pdfStatus = matched ? 'Geprüft & Archiviert' : (rawPdfCol || 'Wartet auf E-Mail');
+    if (!matched && driveListing.ok && rawPdfCol === 'Geprüft & Archiviert') {
+      pdfStatus = 'PDF im Drive fehlt';
+    }
     const newsletter = parseSheetBool(row[20], notesStr, 'Mailverteiler: Ja');
     const volunteerActions = parseSheetBool(row[21], notesStr, 'Aktionen: Ja');
     const emailNotifications = parseSheetBool(row[22], notesStr, 'E-Mail-Mitteilungen: Ja');
+
+    const explicitNextDueMonth = normalizeYearMonth_(row[23]);
+    const membershipStartMonth = computeMembershipStartMonth_(row[0]);
+    const nextDueMonth = deriveNextDueMonth_(row[0], paidYears, explicitNextDueMonth);
 
     return {
       id: id,
@@ -579,11 +589,14 @@ function handleGetMembers() {
       iban: String(row[13] || '').trim(),
       bic: String(row[14] || '').trim(),
       bankName: String(row[15] || '').trim(),
-      pdfStatus: matched ? 'Geprüft & Archiviert' : (rawPdfCol || 'Wartet auf E-Mail'),
+      pdfStatus: pdfStatus,
       matchedPdfName: matched ? matched.name : null,
       matchedPdfUrl: matched ? matched.url : null,
       mandateRef: mandateRef,
       paidYears: paidYears,
+      nextDueMonth: nextDueMonth,
+      nextDueMonthExplicit: explicitNextDueMonth,
+      membershipStartMonth: membershipStartMonth,
       newsletter: newsletter,
       volunteerActions: volunteerActions,
       emailNotifications: emailNotifications,
@@ -602,7 +615,7 @@ function handleGetMembers() {
 
 function listFilesInFolder(folder) {
   const list = [];
-  if (!folder) return list;
+  if (!folder) return { ok: false, files: list };
   try {
     // 1. Dateien direkt im Ordner erfassen
     const files = folder.getFiles();
@@ -628,12 +641,28 @@ function listFilesInFolder(folder) {
         });
       }
     }
-  } catch (e) {}
-  return list;
+    return { ok: true, files: list };
+  } catch (e) {
+    return { ok: false, files: list };
+  }
 }
 
-function matchPdfForMember(lastName, firstName, mandateRef, driveFiles) {
+function matchPdfForMember(lastName, firstName, mandateRef, notesStr, driveFiles) {
+  // Unterstütze optionalen Aufruf ohne notesStr
+  if (Array.isArray(notesStr)) {
+    driveFiles = notesStr;
+    notesStr = '';
+  }
   if (!driveFiles || driveFiles.length === 0) return null;
+
+  const notes = String(notesStr || '');
+  const archiveMatch = notes.match(/(?:Auto-Archiv:\s*|Archiv:\s*)([^\s·|)]+\.(?:pdf|png|jpe?g))/i);
+  if (archiveMatch && archiveMatch[1]) {
+    const exactName = archiveMatch[1].trim().toLowerCase();
+    const byArchiveName = driveFiles.find(f => String(f.name || '').toLowerCase() === exactName);
+    if (byArchiveName) return byArchiveName;
+  }
+
   const lLower = normalizeUmlauts((lastName || '').toLowerCase());
   const fLower = normalizeUmlauts((firstName || '').toLowerCase());
   const refLower = (mandateRef || '').toLowerCase();
@@ -667,6 +696,7 @@ function handleNewRegistration(data) {
   const optNewsletter = Boolean(data.newsletter);
   const optVolunteer = Boolean(data.volunteerActions);
   const optEmailComms = Boolean(data.emailNotifications);
+  const nextDueMonth = computeMembershipStartMonth_(now);
 
   const optFlags = [];
   if (optNewsletter) optFlags.push('Mailverteiler: Ja');
@@ -714,18 +744,21 @@ function handleNewRegistration(data) {
     '',                                                   // T (20): Eingezogene Beitragsjahre
     optNewsletter,                                        // U (21): Mailverteiler (Newsletter)
     optVolunteer,                                         // V (22): Aktionen-Mithilfe
-    optEmailComms                                         // W (23): E-Mail-Mitteilungen
+    optEmailComms,                                        // W (23): E-Mail-Mitteilungen
+    nextDueMonth                                          // X (24): Nächster Einzug
   ];
 
   sheet.appendRow(newRow);
   const insertedRow = sheet.getLastRow();
   styleMemberCheckboxRow_(sheet, insertedRow);
+  writePlainTextCell_(sheet, insertedRow, 24, nextDueMonth);
   appendSystemLog('NEW_REGISTRATION', 'Neuer Mitgliedsantrag: ' + firstName + ' ' + lastName + ' (' + mandateRef + ')', savedPdfName || 'Ohne Direkt-PDF');
 
   return jsonResponse({
     result: 'success',
     row: insertedRow,
     mandateRef: mandateRef,
+    nextDueMonth: nextDueMonth,
     pdfAutoFiled: Boolean(savedPdfName),
     message: 'Mitgliedsantrag erfolgreich gespeichert.'
   });
@@ -738,7 +771,7 @@ function handleNewRegistration(data) {
  */
 function handleScanInboxForPdfs() {
   const folders = ensureVereinFolderStructure(new Date().getFullYear());
-  const existingFiles = listFilesInFolder(folders.antragsPdfsRoot || folders.antragsPdfs);
+  const existingFiles = listFilesInFolder(folders.antragsPdfsRoot || folders.antragsPdfs).files;
   const sheet = ensureMainSheetHeaders();
   const lastRow = sheet.getLastRow();
 
@@ -769,12 +802,13 @@ function handleScanInboxForPdfs() {
           const rLastName = String(rows[i][2] || '').trim();
           const rFirstName = String(rows[i][3] || '').trim();
           const rEmail = String(rows[i][4] || '').trim().toLowerCase();
+          const rNotes = String(rows[i][17] || '').trim();
           const rMandateRef = String(rows[i][18] || '').trim();
 
           if (!rLastName) continue;
 
           // Überspringe, falls bereits im Drive vorhanden
-          if (matchPdfForMember(rLastName, rFirstName, rMandateRef, existingFiles)) continue;
+          if (matchPdfForMember(rLastName, rFirstName, rMandateRef, rNotes, existingFiles)) continue;
 
           const haystack = normalizeUmlauts((subject + ' ' + from + ' ' + attName).toLowerCase());
           const lNorm = normalizeUmlauts(rLastName.toLowerCase());
@@ -830,10 +864,10 @@ function handleUploadMemberPdf(data) {
   const file = targetFolder.createFile(blob);
 
   // Aktualisiere Zeile in Google Sheets
-  if (data.rowNumber && parseInt(data.rowNumber, 10) >= 2) {
+  if (docType === 'Mitgliedsantrag') {
     const sheet = ensureMainSheetHeaders();
-    const row = parseInt(data.rowNumber, 10);
-    if (docType === 'Mitgliedsantrag') {
+    const row = findMemberRow(sheet, data.rowNumber, data.email, data.mandateRef);
+    if (row >= 2) {
       sheet.getRange(row, 17).setValue('Geprüft & Archiviert');
     }
   }
@@ -898,7 +932,7 @@ function handleSendPreNotification(data) {
   const shortDate = Utilities.formatDate(now, 'Europe/Berlin', 'dd.MM.yyyy');
 
   if (lastRow > 1) {
-    const targetRow = findMemberRow(sheet, data.rowNumber, data.email);
+    const targetRow = findMemberRow(sheet, data.rowNumber, data.email, data.mandateRef);
     if (targetRow >= 2) {
       sheet.getRange(targetRow, 2).setValue('Aktiv');
       if (data.mandateRef) {
@@ -928,12 +962,16 @@ function handleSendPreNotification(data) {
  * ==============================================================================
  */
 function handleArchiveSepaBatch(data) {
-  const year = String(data.collectionYear || new Date().getFullYear()).trim();
+  const year = String(
+    (data.executionDate ? String(data.executionDate).slice(0, 4) : '') ||
+    data.collectionYear ||
+    new Date().getFullYear()
+  ).trim();
   const folders = ensureVereinFolderStructure(year);
   const dateIso = Utilities.formatDate(new Date(), 'Europe/Berlin', 'yyyy-MM-dd');
 
   const count = parseInt(data.memberCount || 0, 10);
-  const sumStr = String(data.totalSum || '0.00').replace('.', '_');
+  const sumStr = String(data.totalSum || '0.00').replace('.', '-');
   const xmlFileName = `${dateIso}_SEPA_Lastschrift_Skatbank_${count}Mitglieder_${sumStr}EUR.xml`;
   const csvFileName = `${dateIso}_Einzugsliste_${count}Mitglieder_${sumStr}EUR.csv`;
 
@@ -947,23 +985,45 @@ function handleArchiveSepaBatch(data) {
     folders.sepaArchiv.createFile(csvFileName, data.csvSummary, MimeType.CSV);
   }
 
-  // Markiere das Beitragsjahr bei allen enthaltenen Mitgliedern als eingezogen
-  if (data.markAsCollected && Array.isArray(data.memberEmails) && data.memberEmails.length > 0) {
+  // Markiere den eingezogenen Zeitraum & schreibe den nächsten Fälligkeitsmonat (+12 Monate) fort
+  if (data.markAsCollected) {
     const sheet = ensureMainSheetHeaders();
     const lastRow = sheet.getLastRow();
     if (lastRow > 1) {
-      const allData = sheet.getRange(2, 1, lastRow - 1, SHEET_HEADERS.length).getValues();
-      const emailSet = new Set(data.memberEmails.map(e => String(e).toLowerCase().trim()));
+      if (Array.isArray(data.collectedMembers) && data.collectedMembers.length > 0) {
+        data.collectedMembers.forEach(item => {
+          const rowNum = findMemberRow(sheet, item.rowNumber, item.email, item.mandateRef);
+          if (rowNum < 2) return;
 
-      for (let i = 0; i < allData.length; i++) {
-        const rowEmail = String(allData[i][4] || '').toLowerCase().trim();
-        if (emailSet.has(rowEmail)) {
-          const rowNum = i + 2;
-          const existingYears = String(allData[i][19] || '').split(',').map(s => s.trim()).filter(Boolean);
-          if (!existingYears.includes(year)) {
-            existingYears.push(year);
+          const periodLabel = String(item.periodLabel || year).trim();
+          const existingPeriods = String(sheet.getRange(rowNum, 20).getValue() || '')
+            .split(',')
+            .map(s => s.trim())
+            .filter(Boolean);
+          if (periodLabel && !existingPeriods.includes(periodLabel)) {
+            existingPeriods.push(periodLabel);
           }
-          sheet.getRange(rowNum, 20).setValue(existingYears.join(', '));
+          sheet.getRange(rowNum, 20).setValue(existingPeriods.join(', '));
+
+          const nextDue = normalizeYearMonth_(item.nextDueMonth);
+          if (nextDue) {
+            writePlainTextCell_(sheet, rowNum, 24, nextDue);
+          }
+        });
+      } else if (Array.isArray(data.memberEmails) && data.memberEmails.length > 0) {
+        const allData = sheet.getRange(2, 1, lastRow - 1, SHEET_HEADERS.length).getValues();
+        const emailSet = new Set(data.memberEmails.map(e => String(e).toLowerCase().trim()));
+
+        for (let i = 0; i < allData.length; i++) {
+          const rowEmail = String(allData[i][4] || '').toLowerCase().trim();
+          if (emailSet.has(rowEmail)) {
+            const rowNum = i + 2;
+            const existingYears = String(allData[i][19] || '').split(',').map(s => s.trim()).filter(Boolean);
+            if (!existingYears.includes(year)) {
+              existingYears.push(year);
+            }
+            sheet.getRange(rowNum, 20).setValue(existingYears.join(', '));
+          }
         }
       }
     }
@@ -987,7 +1047,9 @@ function handleArchiveSepaBatch(data) {
  */
 function handleUpdateOrCancelMember(data) {
   const sheet = ensureMainSheetHeaders();
-  const targetRow = findMemberRow(sheet, data.rowNumber, data.email);
+  const lookupEmail = data.originalEmail !== undefined ? data.originalEmail : data.email;
+  const lookupMandate = data.originalMandateRef !== undefined ? data.originalMandateRef : data.mandateRef;
+  const targetRow = findMemberRow(sheet, data.rowNumber, lookupEmail, lookupMandate);
   if (targetRow < 2) {
     throw new Error('Mitgliedszeile konnte in der Tabelle nicht gefunden werden.');
   }
@@ -1006,9 +1068,16 @@ function handleUpdateOrCancelMember(data) {
   if (data.iban !== undefined) sheet.getRange(targetRow, 14).setValue(data.iban);
   if (data.bic !== undefined) sheet.getRange(targetRow, 15).setValue(data.bic);
   if (data.bankName !== undefined) sheet.getRange(targetRow, 16).setValue(data.bankName);
+  if (data.mandateRef !== undefined && String(data.mandateRef).trim() !== '') {
+    sheet.getRange(targetRow, 19).setValue(String(data.mandateRef).trim());
+  }
   if (data.paidYears !== undefined) {
     const yrs = Array.isArray(data.paidYears) ? data.paidYears.join(', ') : String(data.paidYears);
     sheet.getRange(targetRow, 20).setValue(yrs);
+  }
+  if (data.nextDueMonth !== undefined) {
+    const normNext = normalizeYearMonth_(data.nextDueMonth);
+    writePlainTextCell_(sheet, targetRow, 24, normNext);
   }
   if (data.newsletter !== undefined) {
     sheet.getRange(targetRow, 21).setValue(Boolean(data.newsletter));
@@ -1165,7 +1234,7 @@ Amtsgericht Charlottenburg · VR 42469 B`;
  */
 function handleSendCancellationNotification(data) {
   const sheet = ensureMainSheetHeaders();
-  const targetRow = findMemberRow(sheet, data.rowNumber, data.email);
+  const targetRow = findMemberRow(sheet, data.rowNumber, data.email, data.mandateRef);
   if (targetRow < 2) {
     throw new Error('Mitgliedszeile konnte in der Tabelle nicht gefunden werden.');
   }
@@ -1265,9 +1334,11 @@ function handleCreatePaperMember(data) {
   }
 
   const addressStr = (String(data.street || '') + ' ' + String(data.houseNumber || '')).trim();
-  const cityStr = (String(data.zip || '') + ' ' + String(data.city || '')).trim();
+  const rawCity = String(data.city || '').trim();
+  const rawZip = String(data.zip || '').trim();
+  const cityStr = /^\d{5}\b/.test(rawCity) ? rawCity : (rawZip + ' ' + rawCity).trim();
   const fee = data.contributionAmount ? parseFloat(data.contributionAmount).toFixed(2) : (data.fee ? parseFloat(data.fee).toFixed(2) : '24.00');
-  const mandateRef = String(data.mandateRef || ('WW-' + yearStr + '-' + Math.floor(1000 + Math.random() * 9000))).trim();
+  const mandateRef = String(data.mandateRef || '').trim() || ('WW-' + yearStr + '-' + Math.floor(1000 + Math.random() * 9000));
 
   let pdfStatusText = 'Wartet auf Scan';
   let savedFileName = '';
@@ -1297,6 +1368,8 @@ function handleCreatePaperMember(data) {
   const collectedYears = Array.isArray(data.collectedYears)
     ? data.collectedYears.join(', ')
     : String(data.collectedYears || '').trim();
+  const paidYearsArr = collectedYears ? collectedYears.split(',').map(s => s.trim()).filter(Boolean) : [];
+  const nextDueMonth = deriveNextDueMonth_(entryDate, paidYearsArr, data.nextDueMonth);
   const defaultNote = isOld ? 'Papierantrag aus Altbestand erfasst' : 'Handschriftlicher Papierantrag erfasst';
   const notes = data.notes ? String(data.notes).trim() : defaultNote;
 
@@ -1327,18 +1400,21 @@ function handleCreatePaperMember(data) {
     collectedYears,                                       // T: Eingezogene Beitragsjahre
     optNewsletter,                                        // U: Mailverteiler (Newsletter)
     optVolunteer,                                         // V: Aktionen-Mithilfe
-    optEmailComms                                         // W: E-Mail-Mitteilungen
+    optEmailComms,                                        // W: E-Mail-Mitteilungen
+    nextDueMonth                                          // X: Nächster Einzug
   ];
 
   sheet.appendRow(newRow);
   const insertedRow = sheet.getLastRow();
   styleMemberCheckboxRow_(sheet, insertedRow);
+  writePlainTextCell_(sheet, insertedRow, 24, nextDueMonth);
   appendSystemLog('PAPER_MEMBER_CREATED', 'Papierantrag erfasst: ' + firstName + ' ' + lastName + ' (' + mandateRef + ')', savedFileName || 'Ohne Anhang');
 
   return jsonResponse({
     result: 'success',
     row: insertedRow,
     mandateRef: mandateRef,
+    nextDueMonth: nextDueMonth,
     fileName: savedFileName,
     message: 'Papierantrag erfolgreich im Google Drive archiviert und in Mitgliederliste eingetragen.'
   });
@@ -1397,13 +1473,17 @@ function ensureMainSheetHeaders() {
     sheet.getLastColumn() < SHEET_HEADERS.length ||
     String(sheet.getRange(1, SHEET_HEADERS.length).getValue() || '').trim() !== SHEET_HEADERS[SHEET_HEADERS.length - 1]
   ) {
-    // Ergänze neue Spalten (inkl. U: Mailverteiler, V: Aktionen-Mithilfe, W: E-Mail-Mitteilungen) nahtlos
+    // Ergänze neue Spalten (inkl. U–W Checkboxen und X: Nächster Einzug) nahtlos
     sheet.getRange(1, 1, 1, SHEET_HEADERS.length).setValues([SHEET_HEADERS]);
     formatSheetHeader(sheet);
     try {
       sheet.setColumnWidth(21, 175);
       sheet.setColumnWidth(22, 150);
       sheet.setColumnWidth(23, 165);
+      sheet.setColumnWidth(24, 130);
+      if (sheet.getLastRow() >= 2) {
+        sheet.getRange(2, 24, sheet.getLastRow() - 1, 1).setNumberFormat('@');
+      }
       backfillConsentCheckboxes_(sheet);
     } catch (e) {}
   }
@@ -1477,23 +1557,158 @@ function backfillConsentCheckboxes_(sheet) {
   checkRange.setHorizontalAlignment('center');
 }
 
-function findMemberRow(sheet, rowNumber, email) {
-  if (rowNumber && parseInt(rowNumber, 10) >= 2) {
-    return parseInt(rowNumber, 10);
+function findMemberRow(sheet, rowNumber, email, mandateRef) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return -1;
+
+  const parsedRow = rowNumber ? parseInt(rowNumber, 10) : -1;
+  const hasValidRow = !isNaN(parsedRow) && parsedRow >= 2 && parsedRow <= lastRow;
+  const targetMandate = String(mandateRef || '').trim().toLowerCase();
+  const targetEmail = String(email || '').trim().toLowerCase();
+
+  if (targetMandate) {
+    if (hasValidRow) {
+      const rowMandate = String(sheet.getRange(parsedRow, 19).getValue() || '').trim().toLowerCase();
+      if (rowMandate === targetMandate) return parsedRow;
+    }
+    const mandates = sheet.getRange(2, 19, lastRow - 1, 1).getValues();
+    for (let i = 0; i < mandates.length; i++) {
+      if (String(mandates[i][0] || '').trim().toLowerCase() === targetMandate) {
+        return i + 2;
+      }
+    }
   }
-  if (email) {
-    const lastRow = sheet.getLastRow();
-    if (lastRow > 1) {
-      const emails = sheet.getRange(2, 5, lastRow - 1, 1).getValues();
-      const target = String(email).toLowerCase().trim();
-      for (let i = 0; i < emails.length; i++) {
-        if (String(emails[i][0] || '').toLowerCase().trim() === target) {
-          return i + 2;
-        }
+
+  if (hasValidRow) {
+    if (targetEmail) {
+      const rowEmail = String(sheet.getRange(parsedRow, 5).getValue() || '').trim().toLowerCase();
+      if (rowEmail === targetEmail) return parsedRow;
+    } else {
+      return parsedRow;
+    }
+  }
+
+  if (targetEmail) {
+    const emails = sheet.getRange(2, 5, lastRow - 1, 1).getValues();
+    for (let i = 0; i < emails.length; i++) {
+      if (String(emails[i][0] || '').trim().toLowerCase() === targetEmail) {
+        return i + 2;
       }
     }
   }
   return -1;
+}
+
+function pad2_(n) {
+  return n < 10 ? ('0' + n) : String(n);
+}
+
+function addMonthsYM_(ym, delta) {
+  const m = String(ym || '').trim().match(/^(\d{4})-(\d{2})$/);
+  if (!m) return '';
+  const total = (parseInt(m[1], 10) * 12) + (parseInt(m[2], 10) - 1) + (parseInt(delta, 10) || 0);
+  const newYear = Math.floor(total / 12);
+  const newMonth = (total % 12) + 1;
+  return newYear + '-' + pad2_(newMonth);
+}
+
+function parseDateToYM_(val) {
+  if (!val) return '';
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, 'Europe/Berlin', 'yyyy-MM');
+  }
+  const str = String(val).trim();
+  if (!str) return '';
+
+  let m = str.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?/);
+  if (m) {
+    const mo = parseInt(m[2], 10);
+    if (mo >= 1 && mo <= 12) return m[1] + '-' + pad2_(mo);
+  }
+  m = str.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+  if (m) {
+    const mo = parseInt(m[2], 10);
+    if (mo >= 1 && mo <= 12) return m[3] + '-' + pad2_(mo);
+  }
+  m = str.match(/^(\d{1,2})[./](\d{4})$/);
+  if (m) {
+    const mo = parseInt(m[1], 10);
+    if (mo >= 1 && mo <= 12) return m[2] + '-' + pad2_(mo);
+  }
+  return '';
+}
+
+function normalizeYearMonth_(val) {
+  if (!val) return '';
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, 'Europe/Berlin', 'yyyy-MM');
+  }
+  const str = String(val).trim();
+  if (!str) return '';
+
+  let m = str.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?$/);
+  if (m) {
+    const mo = parseInt(m[2], 10);
+    if (mo >= 1 && mo <= 12) return m[1] + '-' + pad2_(mo);
+  }
+  m = str.match(/^(\d{1,2})[./](\d{4})$/);
+  if (m) {
+    const mo = parseInt(m[1], 10);
+    if (mo >= 1 && mo <= 12) return m[2] + '-' + pad2_(mo);
+  }
+  return '';
+}
+
+function computeMembershipStartMonth_(entryDate) {
+  const entryYM = parseDateToYM_(entryDate) || Utilities.formatDate(new Date(), 'Europe/Berlin', 'yyyy-MM');
+  return addMonthsYM_(entryYM, 1);
+}
+
+function deriveNextDueMonth_(entryDate, paidYears, explicitNextDueMonth) {
+  const explicitYM = normalizeYearMonth_(explicitNextDueMonth);
+  if (explicitYM) return explicitYM;
+
+  const entryYM = parseDateToYM_(entryDate) || Utilities.formatDate(new Date(), 'Europe/Berlin', 'yyyy-MM');
+  const startYM = addMonthsYM_(entryYM, 1);
+  const startParts = startYM.split('-');
+  const startYear = parseInt(startParts[0], 10);
+  const startMonth = parseInt(startParts[1], 10);
+  const entryYear = parseInt(entryYM.split('-')[0], 10);
+
+  let bestYM = startYM;
+  const items = Array.isArray(paidYears)
+    ? paidYears
+    : String(paidYears || '').split(',').map(s => s.trim()).filter(Boolean);
+
+  for (let i = 0; i < items.length; i++) {
+    const item = String(items[i] || '').trim();
+    if (!item) continue;
+    let cand = '';
+    let m = item.match(/^(\d{4})-(\d{2})$/);
+    if (m) {
+      cand = addMonthsYM_(m[1] + '-' + m[2], 12);
+    } else if ((m = item.match(/^(\d{2})[./](\d{4})\s*[-–]\s*(\d{2})[./](\d{4})$/))) {
+      cand = addMonthsYM_(m[2] + '-' + m[1], 12);
+    } else if ((m = item.match(/^(\d{4})$/))) {
+      const yr = parseInt(m[1], 10);
+      if (yr >= startYear) {
+        cand = (yr + 1) + '-' + pad2_(startMonth);
+      } else if (entryYear && yr === entryYear && startYear === entryYear + 1) {
+        cand = (startYear + 1) + '-' + pad2_(startMonth);
+      }
+    }
+    if (cand && cand > bestYM) {
+      bestYM = cand;
+    }
+  }
+  return bestYM;
+}
+
+function writePlainTextCell_(sheet, row, col, val) {
+  if (!sheet || row < 2 || col < 1) return;
+  const range = sheet.getRange(row, col);
+  range.setNumberFormat('@');
+  range.setValue(String(val || ''));
 }
 
 function buildLockedPdfFilename(dateIso, lastName, firstName, suffix) {
@@ -1616,10 +1831,11 @@ function formatSheetProfessional() {
   sheet.getRange('Q2:Q').setDataValidation(pdfRule);
 
   sheet.getRange('L2:L').setNumberFormat('#,##0.00 "€"');
-  const widths = [155, 130, 130, 130, 210, 120, 170, 130, 105, 150, 110, 120, 160, 210, 110, 160, 175, 220, 140, 160, 175, 150, 165];
+  sheet.getRange('X2:X').setNumberFormat('@');
+  const widths = [155, 130, 130, 130, 210, 120, 170, 130, 105, 150, 110, 120, 160, 210, 110, 160, 175, 220, 140, 160, 175, 150, 165, 130];
   widths.forEach((w, idx) => sheet.setColumnWidth(idx + 1, w));
 
   backfillConsentCheckboxes_(sheet);
 
-  SpreadsheetApp.getUi().alert('✅ Tabelle & Spalten (inkl. Mandatsreferenz, Beitragsjahre & Checkboxen für Newsletter/Aktionen/E-Mail) erfolgreich formatiert!');
+  SpreadsheetApp.getUi().alert('✅ Tabelle & Spalten (inkl. Mandatsreferenz, Beitragsjahre, Nächster Einzug & Checkboxen) erfolgreich formatiert!');
 }

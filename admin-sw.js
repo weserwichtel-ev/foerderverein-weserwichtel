@@ -9,12 +9,13 @@
  * - Falls back to local cache only when offline.
  */
 
-const CACHE_NAME = 'ww-admin-v2.0.0';
+const CACHE_NAME = 'ww-admin-v2.1.0';
 const ASSETS_TO_CACHE = [
   './admin.html',
   './admin-anleitung.html',
   './admin.webmanifest',
   './version.json',
+  './assets/css/admin-dark.css',
   './assets/js/config.js',
   './assets/js/admin.js',
   './assets/img/wichtel-icon.svg',
