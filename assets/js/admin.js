@@ -201,6 +201,48 @@
     return GERMAN_MONTH_NAMES[idx] || 'Monat';
   }
 
+  function formatIsoDateGerman(isoStr) {
+    const m = String(isoStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return '';
+    return `${m[3]}.${m[2]}.${m[1]}`;
+  }
+
+  function resolveRetroBillingDates(member) {
+    const startYM = getMemberStartMonth(member);
+    const nextDueYM = getMemberNextDueMonth(member);
+    const paidYears = Array.isArray(member && member.paidYears)
+      ? member.paidYears.map(s => String(s || '').trim()).filter(Boolean)
+      : [];
+    const hasPaidHistory = paidYears.length > 0;
+    const latestPaid = hasPaidHistory ? paidYears[paidYears.length - 1] : '';
+    const periodMatch = latestPaid.match(/^(\d{2})[./](\d{4})\s*[-–]\s*(\d{2})[./](\d{4})$/);
+
+    let coveredStartYM = '';
+    let nextRegularDueYM = '';
+    let needsSheetUpdate = false;
+
+    if (periodMatch) {
+      coveredStartYM = `${periodMatch[2]}-${periodMatch[1]}`;
+      nextRegularDueYM = (nextDueYM && nextDueYM > coveredStartYM)
+        ? nextDueYM
+        : addMonthsYM(coveredStartYM, 12);
+    } else if (hasPaidHistory || (nextDueYM && startYM && nextDueYM > startYM)) {
+      coveredStartYM = addMonthsYM(nextDueYM, -12) || startYM;
+      nextRegularDueYM = nextDueYM;
+    } else {
+      coveredStartYM = nextDueYM || startYM;
+      nextRegularDueYM = addMonthsYM(coveredStartYM, 12);
+      needsSheetUpdate = true;
+    }
+
+    return {
+      coveredStartYM,
+      coveredPeriodDe: `${formatPeriodGermanDates(coveredStartYM)} (12 Monate)`,
+      nextRegularDueYM,
+      needsSheetUpdate
+    };
+  }
+
   function generateMandateRef(yearStr) {
     const yr = String(yearStr || CURRENT_YEAR).replace(/[^0-9]/g, '').slice(0, 4) || CURRENT_YEAR;
     const existingRefs = new Set(
@@ -335,6 +377,7 @@
     filter: 'ALL',
     searchQuery: '',
     selectedMemberForEmail: null,
+    emailModalMode: 'standard',
     selectedMemberForPdfUpload: null,
     selectedMemberForManage: null,
     unmaskedIbans: new Set(),
@@ -397,6 +440,15 @@
 
     // Email Modal
     emailModal: document.getElementById('emailModal'),
+    emailModalTitle: document.getElementById('emailModalTitle'),
+    emailModalSubtitle: document.getElementById('emailModalSubtitle'),
+    emailModalInfoBanner: document.getElementById('emailModalInfoBanner'),
+    emailModalInfoText: document.getElementById('emailModalInfoText'),
+    emailTemplateTabs: document.getElementById('emailTemplateTabs'),
+    emailRetroOptionsBox: document.getElementById('emailRetroOptionsBox'),
+    emailRetroDebitDate: document.getElementById('emailRetroDebitDate'),
+    emailRetroCoveredPeriod: document.getElementById('emailRetroCoveredPeriod'),
+    emailModalWarningBox: document.getElementById('emailModalWarningBox'),
     closeEmailModalBtn: document.getElementById('closeEmailModalBtn'),
     emailModalRecipient: document.getElementById('emailModalRecipient'),
     emailModalReplyTo: document.getElementById('emailModalReplyTo'),
@@ -405,6 +457,7 @@
     openMailAppBtn: document.getElementById('openMailAppBtn'),
     copyEmailTextBtn: document.getElementById('copyEmailTextBtn'),
     sendViaVereinAccountBtn: document.getElementById('sendViaVereinAccountBtn'),
+    sendViaVereinAccountBtnLabel: document.getElementById('sendViaVereinAccountBtnLabel'),
 
     // Cancellation Email Modal
     cancellationEmailModal: document.getElementById('cancellationEmailModal'),
@@ -459,6 +512,9 @@
     manageSendCancelEmailCheck: document.getElementById('manageSendCancelEmailCheck'),
     previewCancelEmailFromManageBtn: document.getElementById('previewCancelEmailFromManageBtn'),
     manageCancelAlreadySentNotice: document.getElementById('manageCancelAlreadySentNotice'),
+    manageCorrectionEmailBox: document.getElementById('manageCorrectionEmailBox'),
+    openRetroEmailFromManageBtn: document.getElementById('openRetroEmailFromManageBtn'),
+    openScheduleUpdateEmailFromManageBtn: document.getElementById('openScheduleUpdateEmailFromManageBtn'),
 
     // Folders & Maintainer Modal
     foldersModal: document.getElementById('foldersModal'),
@@ -1140,9 +1196,16 @@
         }
       } else if (!hasPdf) {
         step2Html = `
-          <div class="text-[11px] text-slate-400 flex items-center gap-1" title="Sicherheitssperre: Bitte ordnen Sie zuerst in Schritt 1 das unterschriebene SEPA-Mandats-PDF zu.">
-            <span>🔒</span>
-            <span>Wartet auf Schritt 1 (PDF)</span>
+          <div class="space-y-1">
+            <div class="text-[11px] text-slate-400 flex items-center gap-1" title="Sicherheitssperre: Bitte ordnen Sie zuerst in Schritt 1 das unterschriebene SEPA-Mandats-PDF zu.">
+              <span>🔒</span>
+              <span>Wartet auf Schritt 1 (PDF)</span>
+            </div>
+            <div>
+              <button type="button" class="open-correction-email-btn text-[10px] font-semibold text-amber-800 hover:text-amber-950 underline" data-id="${member.id}">
+                🔄 Korrektur- / Nachinfo-Mail
+              </button>
+            </div>
           </div>
         `;
       } else if (!isActive) {
@@ -1151,7 +1214,12 @@
             <button type="button" class="open-email-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1B4D3E] hover:bg-[#003629] text-white text-[11px] font-bold shadow-xs transition-colors animate-pulse" data-id="${member.id}">
               <span>✉️ 2. Vorab-Mail prüfen & senden</span>
             </button>
-            <div class="text-[10px] text-amber-700 font-medium">Nächster Pflichtschritt!</div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-[10px] text-amber-700 font-medium">Nächster Pflichtschritt!</span>
+              <button type="button" class="open-correction-email-btn text-[10px] font-semibold text-amber-800 hover:text-amber-950 underline" data-id="${member.id}">
+                🔄 Korrektur- / Nachinfo-Mail
+              </button>
+            </div>
           </div>
         `;
       } else {
@@ -1160,9 +1228,12 @@
             <div class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900">
               🟢 2. Aktiv & Vorab-Mail gesendet
             </div>
-            <div>
+            <div class="flex items-center gap-2 flex-wrap">
               <button type="button" class="open-email-btn text-[10px] text-slate-500 hover:text-[#1B4D3E] underline" data-id="${member.id}">
                 Beleg / E-Mail erneut ansehen
+              </button>
+              <button type="button" class="open-correction-email-btn text-[10px] font-semibold text-amber-800 hover:text-amber-950 underline" data-id="${member.id}">
+                🔄 Korrektur- / Nachinfo-Mail
               </button>
             </div>
           </div>
@@ -1297,7 +1368,15 @@
     el.membersTableBody.querySelectorAll('.open-email-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-id');
-        openEmailModal(id);
+        openEmailModal(id, 'standard');
+      });
+    });
+
+    // Phase 4: Open Correction / Retroactive SEPA Email Modal
+    el.membersTableBody.querySelectorAll('.open-correction-email-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        openEmailModal(id, 'retroactive');
       });
     });
 
@@ -1397,23 +1476,98 @@
   /**
    * Step 2 Execution: Pre-Notification Email Preview & Central Verein Dispatch
    */
-  function openEmailModal(memberId) {
-    const member = state.members.find(m => m.id === memberId);
-    if (!member) return;
-
-    if (!memberHasPdf(member)) {
-      alert('Bitte schließen Sie zuerst Schritt 1 ab (Unterschriebenes Antrags-PDF zuordnen), bevor Sie die SEPA-Vorabinformation versenden.');
-      return;
-    }
-
-    state.selectedMemberForEmail = member;
+  function buildPreNotificationEmail(member, mode, options) {
+    const opts = options || {};
+    const emailMode = (mode === 'retroactive' || mode === 'schedule_update') ? mode : 'standard';
     const mandateRef = member.mandateRef || member.id;
     const feeStr = formatCurrency(member.fee || 24);
     const maskedIban = maskIban(member.iban);
+    const accountHolder = member.accountHolder || `${member.firstName || ''} ${member.lastName || ''}`.trim();
+    const bankLabel = member.bankName || 'Bank';
+    const contactEmail = getActiveContactEmail();
+
+    if (emailMode === 'retroactive') {
+      const retro = resolveRetroBillingDates(member);
+      const debitDateDe = formatIsoDateGerman(opts.debitDateIso || '');
+      const debitLine = debitDateDe
+        ? `Bereits eingezogen am:          ${debitDateDe}`
+        : `Bereits eingezogen:             Bereits erfolgt (laut Kontoauszug)`;
+      const coveredPeriodText = String(opts.coveredPeriod || '').trim() || retro.coveredPeriodDe;
+      const nextDueDe = formatFirstOfMonthDe(retro.nextRegularDueYM);
+      const nextDueMonthName = getGermanMonthName(retro.nextRegularDueYM);
+
+      const subject = `Bestätigung Ihrer Mitgliedschaft & SEPA-Information – Förderverein Kita Weserwichtel e.V. (${mandateRef})`;
+      const body = `Liebe/r ${member.firstName} ${member.lastName},
+
+herzlichen Dank für Ihre Mitgliedschaft im Förderverein der Kita Weserwichtel e.V. und Ihre wertvolle Unterstützung unserer Kita-Kinder!
+
+Im Zuge der Umstellung auf unser neues, digitales Verwaltungssystem haben wir festgestellt, dass Ihr erster Jahresbeitrag bereits von Ihrem Konto eingezogen wurde, ohne dass Sie zuvor unsere schriftliche SEPA-Vorabinformation per E-Mail erhalten haben. Dafür bitten wir herzlich um Entschuldigung!
+
+Zu Ihrer vollständigen Übersicht und für Ihre Unterlagen senden wir Ihnen hiermit die offizielle Bestätigung Ihrer Aufnahme sowie alle SEPA-Mandatsdaten:
+
+----------------------------------------------------------------------
+MITGLIEDSCHAFTS- & SEPA-ÜBERSICHT (PRE-NOTIFICATION FÜR FOLGEEINZÜGE)
+----------------------------------------------------------------------
+Gläubiger-Identifikationsnummer: ${config.CREDITOR_ID}
+Ihre Mandatsreferenz:           ${mandateRef}
+Zahlungspflichtige/r:           ${accountHolder}
+Bankverbindung (IBAN):          ${maskedIban} (${bankLabel})
+Jahresbeitrag:                  ${feeStr}
+${debitLine}
+Abgedeckter Zeitraum:           ${coveredPeriodText}
+Nächster regulärer Einzug:      Ab ${nextDueDe} (bzw. nächster Bankarbeitstag), danach jährlich im ${nextDueMonthName}
+
+Selbstverständlich wird für den laufenden 12-Monats-Zeitraum kein weiterer Beitrag abgebucht. Künftig erfolgt der Einzug regulär einmal jährlich im oben genannten Monat.
+
+Bei Fragen, Änderungswünschen oder Rückmeldungen erreichen Sie uns jederzeit unter:
+${contactEmail}
+
+Herzliche Grüße
+Der Vorstand & Schatzmeister
+Förderverein der Kita Weserwichtel e.V.
+Weserstraße 106, 12059 Berlin
+Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
+
+      return { subject, body, retro };
+    }
+
     const dueYM = getMemberNextDueMonth(member);
     const periodDe = formatPeriodGermanDates(dueYM);
     const firstDueDe = formatFirstOfMonthDe(dueYM);
     const dueMonthName = getGermanMonthName(dueYM);
+
+    if (emailMode === 'schedule_update') {
+      const subject = `Aktualisierte SEPA-Vorabinformation – Förderverein Kita Weserwichtel e.V. (${mandateRef})`;
+      const body = `Liebe/r ${member.firstName} ${member.lastName},
+
+herzlichen Dank für Ihre Mitgliedschaft im Förderverein der Kita Weserwichtel e.V.!
+
+Wir haben unsere Beitragserhebung so umgestellt, dass ein Mitgliedsjahr nun einheitlich 12 Monate ab dem Folgemonat nach Ihrem Antrag läuft (statt eines festen Einzugs zum 15. März). Damit erhalten Sie diese aktualisierte SEPA-Vorabinformation für Ihren regulären Beitragseinzug:
+
+----------------------------------------------------------------------
+AKTUALISIERTE SEPA-VORABINFORMATION (PRE-NOTIFICATION)
+----------------------------------------------------------------------
+Gläubiger-Identifikationsnummer: ${config.CREDITOR_ID}
+Ihre Mandatsreferenz:           ${mandateRef}
+Zahlungspflichtige/r:           ${accountHolder}
+Bankverbindung (IBAN):          ${maskedIban} (${bankLabel})
+Jahresbeitrag:                  ${feeStr}
+Mitgliedschaftszeitraum:        ${periodDe} (jährliche Verlängerung)
+Neuer Einzugstermin:            Ab ${firstDueDe} (bzw. nächster Bankarbeitstag), danach jährlich im ${dueMonthName}
+
+Hinweis: Diese Mitteilung ersetzt den zuvor genannten Termin (15. März). Der Mitgliedsbeitrag wird im Rahmen des SEPA-Basislastschriftverfahrens von Ihrem angegebenen Konto eingezogen. Bitte sorgen Sie zum Fälligkeitstag für ausreichende Kontodeckung.
+
+Bei Fragen oder Änderungen erreichen Sie uns jederzeit unter:
+${contactEmail}
+
+Herzliche Grüße
+Der Vorstand & Schatzmeister
+Förderverein der Kita Weserwichtel e.V.
+Weserstraße 106, 12059 Berlin
+Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
+
+      return { subject, body, retro: null };
+    }
 
     const subject = `Willkommen im Förderverein der Kita Weserwichtel e.V. – Aufnahmebestätigung & SEPA-Information (${mandateRef})`;
     const body = `Liebe/r ${member.firstName} ${member.lastName},
@@ -1427,8 +1581,8 @@ GESETZLICHE SEPA-VORABINFORMATION (PRE-NOTIFICATION)
 ----------------------------------------------------------------------
 Gläubiger-Identifikationsnummer: ${config.CREDITOR_ID}
 Ihre Mandatsreferenz:           ${mandateRef}
-Zahlungspflichtige/r:           ${member.accountHolder || (member.firstName + ' ' + member.lastName)}
-Bankverbindung (IBAN):          ${maskedIban} (${member.bankName || 'Bank'})
+Zahlungspflichtige/r:           ${accountHolder}
+Bankverbindung (IBAN):          ${maskedIban} (${bankLabel})
 Jahresbeitrag:                  ${feeStr}
 Mitgliedschaftszeitraum:        ${periodDe} (jährliche Verlängerung)
 Einzugstermin:                  Ab ${firstDueDe} (bzw. nächster Bankarbeitstag), danach jährlich im ${dueMonthName}
@@ -1436,7 +1590,7 @@ Einzugstermin:                  Ab ${firstDueDe} (bzw. nächster Bankarbeitstag)
 Hinweis: Der Mitgliedsbeitrag wird im Rahmen des SEPA-Basislastschriftverfahrens von Ihrem angegebenen Konto eingezogen. Bitte sorgen Sie zum Fälligkeitstag für ausreichende Kontodeckung.
 
 Bei Fragen oder Änderungen erreichen Sie uns jederzeit unter:
-${getActiveContactEmail()}
+${contactEmail}
 
 Herzliche Grüße
 Der Vorstand & Schatzmeister
@@ -1444,10 +1598,115 @@ Förderverein der Kita Weserwichtel e.V.
 Weserstraße 106, 12059 Berlin
 Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
 
-    el.emailModalRecipient.value = member.email || '';
-    if (el.emailModalReplyTo) el.emailModalReplyTo.value = getActiveContactEmail();
+    return { subject, body, retro: null };
+  }
+
+  function updateEmailTemplateTabsUi(activeMode) {
+    if (!el.emailTemplateTabs) return;
+    el.emailTemplateTabs.querySelectorAll('.email-template-tab').forEach(btn => {
+      const m = btn.getAttribute('data-email-mode');
+      if (m === activeMode) {
+        btn.className = 'email-template-tab px-3 py-2 rounded-xl border border-[#1B4D3E] bg-[#1B4D3E] text-white text-xs font-bold text-left transition-colors';
+      } else {
+        btn.className = 'email-template-tab px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold text-left transition-colors';
+      }
+    });
+  }
+
+  function applyEmailModalMode(mode, resetRetroInputs = false) {
+    const member = state.selectedMemberForEmail;
+    if (!member) return;
+
+    const emailMode = (mode === 'retroactive' || mode === 'schedule_update') ? mode : 'standard';
+    state.emailModalMode = emailMode;
+    updateEmailTemplateTabsUi(emailMode);
+
+    if (el.emailRetroOptionsBox) {
+      el.emailRetroOptionsBox.classList.toggle('hidden', emailMode !== 'retroactive');
+    }
+
+    const retroDates = resolveRetroBillingDates(member);
+    if (emailMode === 'retroactive' && resetRetroInputs) {
+      if (el.emailRetroDebitDate) el.emailRetroDebitDate.value = '';
+      if (el.emailRetroCoveredPeriod) el.emailRetroCoveredPeriod.value = retroDates.coveredPeriodDe;
+    }
+
+    const debitDateIso = el.emailRetroDebitDate ? el.emailRetroDebitDate.value : '';
+    const coveredPeriod = el.emailRetroCoveredPeriod ? el.emailRetroCoveredPeriod.value : '';
+    const { subject, body } = buildPreNotificationEmail(member, emailMode, {
+      debitDateIso,
+      coveredPeriod
+    });
+
+    if (emailMode === 'retroactive') {
+      if (el.emailModalTitle) el.emailModalTitle.textContent = '🔄 Phase 4 (Fall A): Nachträgliche SEPA-Info & Bestätigung senden';
+      if (el.emailModalSubtitle) el.emailModalSubtitle.textContent = 'Für bereits abgebuchte Anträge ohne vorherige E-Mail – alle Antragsdaten werden übernommen';
+      if (el.emailModalInfoBanner) el.emailModalInfoBanner.className = 'px-6 py-3 bg-amber-50 border-b border-amber-200 text-xs text-amber-950 flex items-start gap-2.5';
+      if (el.emailModalInfoText) {
+        el.emailModalInfoText.innerHTML = '<strong>Korrektur / Nachinfo (Fall A):</strong> Bestätigt dem Mitglied die Aufnahme, den bereits erfolgten Einzug (bitte ggf. Skatbank-Datum oben eintragen) sowie den nächsten regulären Einzugstermin und archiviert den Beleg in <code>02_MITGLIEDERVERWALTUNG/Gesendete_SEPA_Vorabinformationen/</code>.';
+      }
+      if (el.sendViaVereinAccountBtnLabel) el.sendViaVereinAccountBtnLabel.textContent = '✉️ Nachinfo-Mail senden & Beleg archivieren';
+    } else if (emailMode === 'schedule_update') {
+      if (el.emailModalTitle) el.emailModalTitle.textContent = '📅 Phase 4 (Fall B/C): Aktualisierte SEPA-Vorabinformation senden';
+      if (el.emailModalSubtitle) el.emailModalSubtitle.textContent = 'Informiert über den neuen Einzugsmonat bei Umstellung von 15. März auf rollierendes Jahr';
+      if (el.emailModalInfoBanner) el.emailModalInfoBanner.className = 'px-6 py-3 bg-sky-50 border-b border-sky-200 text-xs text-sky-950 flex items-start gap-2.5';
+      if (el.emailModalInfoText) {
+        el.emailModalInfoText.innerHTML = '<strong>Termin-Update (Fall B/C):</strong> Ersetzt eine frühere Vorabinfo („15. März“). Bitte mindestens <strong>14 Kalendertage</strong> vor dem neuen Einzugstag über das Vereinskonto versenden.';
+      }
+      if (el.sendViaVereinAccountBtnLabel) el.sendViaVereinAccountBtnLabel.textContent = '✉️ Termin-Update senden & Beleg archivieren';
+    } else {
+      if (el.emailModalTitle) el.emailModalTitle.textContent = '✉️ Schritt 2: Aufnahmebestätigung & SEPA-Vorabinformation senden';
+      if (el.emailModalSubtitle) el.emailModalSubtitle.textContent = 'Wird offiziell über das Vereinskonto versendet & automatisch als Beleg im Google Drive gespeichert';
+      if (el.emailModalInfoBanner) el.emailModalInfoBanner.className = 'px-6 py-3 bg-emerald-50 border-b border-emerald-100 text-xs text-emerald-950 flex items-start gap-2.5';
+      if (el.emailModalInfoText) {
+        el.emailModalInfoText.innerHTML = '<strong>Warum dieser Schritt wichtig ist:</strong> Nach Art. 4 SEPA-Regelwerk muss das Mitglied vor dem ersten Bankeinzug über die Mandatsreferenz und Gläubiger-ID informiert werden. Wenn Sie unten auf <em>„Jetzt über Vereinskonto senden“</em> klicken, verschickt das System diese E-Mail direkt vom offiziellen Vereinskonto (erscheint im „Gesendet“-Ordner des Vereins) und legt eine Belegkopie in <code>02_MITGLIEDERVERWALTUNG/Gesendete_SEPA_Vorabinformationen/</code> ab.';
+      }
+      if (el.sendViaVereinAccountBtnLabel) el.sendViaVereinAccountBtnLabel.textContent = '✉️ Jetzt über Vereinskonto senden & Mitglied aktivieren';
+    }
+
+    if (el.emailModalWarningBox) {
+      const warnings = [];
+      if (!memberHasPdf(member)) {
+        warnings.push('⚠️ <strong>Schritt 1 (Antrags-PDF) fehlt noch im Drive:</strong> Bitte das unterschriebene Mandat noch in Schritt 1 hochladen.');
+      }
+      if (emailMode === 'retroactive' && retroDates.needsSheetUpdate) {
+        warnings.push('⚠️ <strong>Hinweis Doppel-Einzugs-Schutz:</strong> In der Tabelle ist noch kein eingezogener Zeitraum / zukünftiger <em>Nächster Einzug</em> eingetragen. Bitte unter <em>✏️ Bearbeiten</em> den bezahlten Zeitraum (z. B. <code>11/2026-10/2027</code>) und <em>Nächster Einzug</em> (+12 Monate) nachtragen.');
+      }
+      if (!member.email || !member.email.trim()) {
+        warnings.push('⚠️ <strong>Keine E-Mail-Adresse hinterlegt:</strong> Bitte die Empfänger-Adresse unten direkt eintragen (wird beim Senden im Sheet gespeichert).');
+      }
+      if (warnings.length > 0) {
+        el.emailModalWarningBox.innerHTML = warnings.map(w => `<div>${w}</div>`).join('');
+        el.emailModalWarningBox.classList.remove('hidden');
+      } else {
+        el.emailModalWarningBox.innerHTML = '';
+        el.emailModalWarningBox.classList.add('hidden');
+      }
+    }
+
     el.emailModalSubject.value = subject;
     el.emailModalBody.value = body;
+  }
+
+  function openEmailModal(memberId, initialMode = 'standard') {
+    const member = state.members.find(m => m.id === memberId);
+    if (!member) return;
+
+    const requestedMode = (initialMode === 'retroactive' || initialMode === 'schedule_update') ? initialMode : 'standard';
+    if (requestedMode === 'standard' && !memberHasPdf(member)) {
+      alert('Bitte schließen Sie zuerst Schritt 1 ab (Unterschriebenes Antrags-PDF zuordnen), bevor Sie die SEPA-Vorabinformation versenden.');
+      return;
+    }
+
+    state.selectedMemberForEmail = member;
+    const hasEmail = Boolean(member.email && member.email.trim());
+    el.emailModalRecipient.value = member.email || '';
+    el.emailModalRecipient.readOnly = hasEmail;
+    el.emailModalRecipient.classList.toggle('bg-slate-50', hasEmail);
+    el.emailModalRecipient.classList.toggle('bg-white', !hasEmail);
+    if (el.emailModalReplyTo) el.emailModalReplyTo.value = getActiveContactEmail();
+
+    applyEmailModalMode(requestedMode, true);
     el.emailModal.classList.remove('hidden');
   }
 
@@ -1460,7 +1719,14 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     const member = state.selectedMemberForEmail;
     if (!member) return;
 
-    const to = el.emailModalRecipient.value;
+    const to = (el.emailModalRecipient.value || '').trim();
+    if (!to || !to.includes('@')) {
+      alert('Bitte geben Sie eine gültige E-Mail-Adresse des Mitglieds ein.');
+      if (el.emailModalRecipient) el.emailModalRecipient.focus();
+      return;
+    }
+
+    const emailType = state.emailModalMode || 'standard';
     const subject = el.emailModalSubject.value;
     const body = el.emailModalBody.value;
     const replyTo = getActiveContactEmail();
@@ -1474,6 +1740,7 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
       if (!state.isDemoMode) {
         await callBackendApi({
           action: 'sendPreNotification',
+          emailType: emailType,
           rowNumber: member.rowNumber,
           email: to,
           replyTo: replyTo,
@@ -1485,8 +1752,19 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
         });
       }
 
-      member.status = 'Aktiv';
-      const noteEntry = `Pre-Notif gesendet am ${todayStr}`;
+      if (!member.email || !member.email.trim()) {
+        member.email = to;
+      }
+      if (member.status !== 'Gekündigt') {
+        member.status = 'Aktiv';
+      }
+
+      let noteEntry = `Pre-Notif gesendet am ${todayStr}`;
+      if (emailType === 'retroactive') {
+        noteEntry = `SEPA-Nachinfo (Korrektur) gesendet am ${todayStr}`;
+      } else if (emailType === 'schedule_update') {
+        noteEntry = `SEPA-Termin-Update gesendet am ${todayStr}`;
+      }
       if (!String(member.notes || '').includes(noteEntry)) {
         member.notes = member.notes ? `${member.notes} · ${noteEntry}` : noteEntry;
       }
@@ -1494,12 +1772,19 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
       saveDemoState();
       renderAll();
       closeEmailModal();
-      showToast(`Schritt 2 erledigt: E-Mail an ${to} gesendet, Beleg im Drive gespeichert & Mitglied aktiviert!`, 'success');
+
+      const toastMsg = emailType === 'retroactive'
+        ? `SEPA-Nachinfo (Fall A) an ${to} gesendet & Beleg im Drive archiviert!`
+        : emailType === 'schedule_update'
+          ? `SEPA-Termin-Update (Fall B/C) an ${to} gesendet & Beleg im Drive archiviert!`
+          : `Schritt 2 erledigt: E-Mail an ${to} gesendet, Beleg im Drive gespeichert & Mitglied aktiviert!`;
+      showToast(toastMsg, 'success');
     } catch (err) {
       alert('Fehler beim E-Mail-Versand: ' + err.message);
     } finally {
       el.sendViaVereinAccountBtn.disabled = false;
       el.sendViaVereinAccountBtn.innerHTML = origHtml;
+      el.sendViaVereinAccountBtnLabel = document.getElementById('sendViaVereinAccountBtnLabel');
     }
   }
 
@@ -2006,7 +2291,28 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
       }
     }
 
+    if (el.manageCorrectionEmailBox) {
+      el.manageCorrectionEmailBox.classList.toggle('hidden', isCancelled);
+    }
+
     el.manageMemberModal.classList.remove('hidden');
+  }
+
+  function hasUnsavedManageBillingEdits(member) {
+    if (!member) return false;
+    const origFee = parseFloat(member.fee || 24).toFixed(2);
+    const curFee = el.editFee ? parseFloat(el.editFee.value || 24).toFixed(2) : origFee;
+    const origPaid = Array.isArray(member.paidYears) ? member.paidYears.join(', ') : String(member.paidYears || '');
+    return (
+      (el.editFirstName && el.editFirstName.value.trim() !== (member.firstName || '')) ||
+      (el.editLastName && el.editLastName.value.trim() !== (member.lastName || '')) ||
+      curFee !== origFee ||
+      (el.editEmail && el.editEmail.value.trim() !== (member.email || '')) ||
+      (el.editIban && cleanIban(el.editIban.value) !== cleanIban(member.iban || '')) ||
+      (el.editMandateRef && el.editMandateRef.value.trim() !== (member.mandateRef || '')) ||
+      (el.editNextDueMonth && el.editNextDueMonth.value.trim() !== getMemberNextDueMonth(member)) ||
+      (el.editPaidYears && el.editPaidYears.value.trim() !== origPaid.trim())
+    );
   }
 
   function closeManageMemberModal() {
@@ -2761,6 +3067,27 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     // Email Modal
     if (el.closeEmailModalBtn) el.closeEmailModalBtn.addEventListener('click', closeEmailModal);
     if (el.sendViaVereinAccountBtn) el.sendViaVereinAccountBtn.addEventListener('click', handleSendViaVereinAccount);
+    if (el.emailTemplateTabs) {
+      el.emailTemplateTabs.querySelectorAll('.email-template-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const mode = btn.getAttribute('data-email-mode') || 'standard';
+          const member = state.selectedMemberForEmail;
+          if (!member) return;
+          if (mode === 'standard' && !memberHasPdf(member)) {
+            alert('Für die reguläre Schritt-2-Vorab-Mail muss zuerst in Schritt 1 das unterschriebene Antrags-PDF im Drive vorliegen.');
+            return;
+          }
+          applyEmailModalMode(mode, mode === 'retroactive');
+        });
+      });
+    }
+    const refreshRetroEmailBody = () => {
+      if (state.emailModalMode === 'retroactive' && state.selectedMemberForEmail) {
+        applyEmailModalMode('retroactive', false);
+      }
+    };
+    if (el.emailRetroDebitDate) el.emailRetroDebitDate.addEventListener('change', refreshRetroEmailBody);
+    if (el.emailRetroCoveredPeriod) el.emailRetroCoveredPeriod.addEventListener('input', refreshRetroEmailBody);
     if (el.openMailAppBtn) {
       el.openMailAppBtn.addEventListener('click', () => {
         const to = el.emailModalRecipient.value;
@@ -2838,6 +3165,9 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
         if (el.manageCancelEmailPrompt) {
           el.manageCancelEmailPrompt.classList.toggle('hidden', !el.editCancelCheck.checked);
         }
+        if (el.manageCorrectionEmailBox) {
+          el.manageCorrectionEmailBox.classList.toggle('hidden', el.editCancelCheck.checked);
+        }
       });
     }
     if (el.previewCancelEmailFromManageBtn) {
@@ -2848,6 +3178,22 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
           openCancellationEmailModal(m.id);
         }
       });
+    }
+    const openCorrectionFromManage = (mode) => {
+      const m = state.selectedMemberForManage;
+      if (!m) return;
+      if (hasUnsavedManageBillingEdits(m)) {
+        alert('Sie haben Felder geändert (z. B. Zeitraum, Nächster Einzug oder Mandatsreferenz). Bitte klicken Sie zuerst auf „💾 Änderungen speichern“, damit die E-Mail exakt mit den gespeicherten Antragsdaten übereinstimmt.');
+        return;
+      }
+      closeManageMemberModal();
+      openEmailModal(m.id, mode);
+    };
+    if (el.openRetroEmailFromManageBtn) {
+      el.openRetroEmailFromManageBtn.addEventListener('click', () => openCorrectionFromManage('retroactive'));
+    }
+    if (el.openScheduleUpdateEmailFromManageBtn) {
+      el.openScheduleUpdateEmailFromManageBtn.addEventListener('click', () => openCorrectionFromManage('schedule_update'));
     }
 
     // Folders & Maintainer Modal

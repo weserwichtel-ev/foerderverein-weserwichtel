@@ -379,24 +379,55 @@
     <div class="bg-white rounded-2xl max-w-2xl w-full border border-slate-200 shadow-2xl overflow-hidden">
       <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
         <div>
-          <h3 class="text-sm font-bold text-slate-900">✉️ Schritt 2: Aufnahmebestätigung & SEPA-Vorabinformation senden</h3>
-          <p class="text-xs text-slate-500">Wird offiziell über das Vereinskonto versendet & automatisch als Beleg im Google Drive gespeichert</p>
+          <h3 id="emailModalTitle" class="text-sm font-bold text-slate-900">✉️ Schritt 2: Aufnahmebestätigung & SEPA-Vorabinformation senden</h3>
+          <p id="emailModalSubtitle" class="text-xs text-slate-500">Wird offiziell über das Vereinskonto versendet & automatisch als Beleg im Google Drive gespeichert</p>
         </div>
         <button id="closeEmailModalBtn" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg">✕</button>
       </div>
 
-      <div class="px-6 py-3 bg-emerald-50 border-b border-emerald-100 text-xs text-emerald-950 flex items-start gap-2.5">
+      <div id="emailModalInfoBanner" class="px-6 py-3 bg-emerald-50 border-b border-emerald-100 text-xs text-emerald-950 flex items-start gap-2.5">
         <span class="font-bold">ℹ️</span>
-        <div>
+        <div id="emailModalInfoText">
           <strong>Warum dieser Schritt wichtig ist:</strong> Nach Art. 4 SEPA-Regelwerk muss das Mitglied vor dem ersten Bankeinzug über die Mandatsreferenz und Gläubiger-ID informiert werden. Wenn Sie unten auf <em>„Jetzt über Vereinskonto senden“</em> klicken, verschickt das System diese E-Mail direkt vom offiziellen Vereinskonto (erscheint im „Gesendet“-Ordner des Vereins) und legt eine Belegkopie in <code>02_MITGLIEDERVERWALTUNG/Gesendete_SEPA_Vorabinformationen/</code> ab.
         </div>
       </div>
 
       <div class="p-6 space-y-4">
+        <!-- Vorlagen-Auswahl (Standard / Fall A Nachinfo / Fall B+C Termin-Update) -->
+        <div class="space-y-2">
+          <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">E-Mail-Vorlage (automatisch aus Antrag befüllt):</span>
+          <div id="emailTemplateTabs" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <button type="button" data-email-mode="standard" class="email-template-tab px-3 py-2 rounded-xl border border-[#1B4D3E] bg-[#1B4D3E] text-white text-xs font-bold text-left transition-colors">
+              ✉️ Neue Aufnahme (Vorab-Mail)
+            </button>
+            <button type="button" data-email-mode="retroactive" class="email-template-tab px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold text-left transition-colors">
+              🔄 Fall A: Bereits abgebucht (Nachinfo)
+            </button>
+            <button type="button" data-email-mode="schedule_update" class="email-template-tab px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold text-left transition-colors">
+              📅 Fall B/C: Termin-Update
+            </button>
+          </div>
+        </div>
+
+        <!-- Zusatzfelder nur für Fall A (Bereits abgebucht / Korrektur) -->
+        <div id="emailRetroOptionsBox" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <label for="emailRetroDebitDate" class="block font-bold text-amber-950 mb-1">Bereits eingezogen am (optional, laut Skatbank):</label>
+            <input type="date" id="emailRetroDebitDate" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg bg-white text-slate-800 text-xs" />
+          </div>
+          <div>
+            <label for="emailRetroCoveredPeriod" class="block font-bold text-amber-950 mb-1">Abgedeckter Zeitraum (auto aus Antrag):</label>
+            <input type="text" id="emailRetroCoveredPeriod" class="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg bg-white text-slate-800 text-xs" placeholder="z. B. 01.11.2026 – 31.10.2027 (12 Monate)" />
+          </div>
+        </div>
+
+        <!-- Optionale Hinweise (z. B. fehlendes PDF oder noch nicht gesetzter Zeitraum) -->
+        <div id="emailModalWarningBox" class="hidden bg-amber-50 border border-amber-300 text-amber-950 rounded-xl p-3 text-xs space-y-1"></div>
+
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">An (Mitglieds-E-Mail):</label>
-            <input type="email" id="emailModalRecipient" class="w-full text-xs px-3 py-2 border border-slate-300 rounded-lg bg-slate-50 font-mono" readonly />
+            <input type="email" id="emailModalRecipient" placeholder="mitglied@beispiel.de" class="w-full text-xs px-3 py-2 border border-slate-300 rounded-lg bg-slate-50 font-mono" readonly />
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">Antwort an (Reply-To):</label>
@@ -425,7 +456,7 @@
           </div>
 
           <button type="button" id="sendViaVereinAccountBtn" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#1B4D3E] hover:bg-[#003629] text-white text-xs font-bold shadow-sm transition-colors">
-            <span>✉️ Jetzt über Vereinskonto senden & Mitglied aktivieren</span>
+            <span id="sendViaVereinAccountBtnLabel">✉️ Jetzt über Vereinskonto senden & Mitglied aktivieren</span>
           </button>
         </div>
       </div>
@@ -661,6 +692,22 @@
               <input type="checkbox" id="editEmailCommsCheck" class="rounded border-slate-300 text-[#1B4D3E]" />
               <span class="font-medium text-slate-800">✉️ E-Mail-Mitteilungen</span>
             </label>
+          </div>
+        </div>
+
+        <!-- Phase 4 Correction / Retroactive Notification Box -->
+        <div id="manageCorrectionEmailBox" class="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
+          <div>
+            <span class="block font-bold text-amber-950 text-xs">🔄 SEPA-Korrektur / Nachinfo-Mail (automatisch aus Antrag befüllt):</span>
+            <p class="text-[11px] text-amber-900 mt-0.5">Übernimmt automatisch Name, Mandatsreferenz, IBAN, Beitrag und Zeitraum aus der Tabelle.</p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button type="button" id="openRetroEmailFromManageBtn" class="px-3 py-2 rounded-lg bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 text-[11px] font-bold text-left transition-colors">
+              🔄 Nachinfo-Mail (bereits abgebucht – Fall A)
+            </button>
+            <button type="button" id="openScheduleUpdateEmailFromManageBtn" class="px-3 py-2 rounded-lg bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 text-[11px] font-bold text-left transition-colors">
+              📅 Termin-Update (Umstellung – Fall B/C)
+            </button>
           </div>
         </div>
 

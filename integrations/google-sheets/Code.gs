@@ -908,13 +908,35 @@ function handleSendPreNotification(data) {
   const dateGerman = Utilities.formatDate(now, 'Europe/Berlin', 'dd.MM.yyyy HH:mm');
   const folders = ensureVereinFolderStructure(now.getFullYear());
 
+  const emailType = String(data.emailType || 'standard').trim();
   const safeLast = sanitizeFilePart(data.lastName || 'Mitglied');
   const safeFirst = sanitizeFilePart(data.firstName || '');
   const safeRef = sanitizeFilePart(data.mandateRef || 'SEPA');
-  const proofFileName = `${dateIso}_${safeLast}_${safeFirst}_PreNotification_${safeRef}.txt`;
+
+  let fileTag = 'PreNotification';
+  let proofTitle = 'BELEG: GESENDETE SEPA-VORABINFORMATION (PRE-NOTIFICATION)';
+  let notePrefix = 'Pre-Notif gesendet am ';
+  let logAction = 'PRE_NOTIF_SENT';
+  let logLabel = 'SEPA-Vorabinformation gesendet an ';
+
+  if (emailType === 'retroactive') {
+    fileTag = 'Nachinfo_SEPA';
+    proofTitle = 'BELEG: NACHTRÄGLICHE SEPA-INFORMATION & AUFNAHMEBESTÄTIGUNG (KORREKTUR)';
+    notePrefix = 'SEPA-Nachinfo (Korrektur) gesendet am ';
+    logAction = 'RETRO_NOTIF_SENT';
+    logLabel = 'SEPA-Nachinfo (Korrektur) gesendet an ';
+  } else if (emailType === 'schedule_update') {
+    fileTag = 'TerminUpdate_SEPA';
+    proofTitle = 'BELEG: AKTUALISIERTE SEPA-VORABINFORMATION (TERMIN-UPDATE)';
+    notePrefix = 'SEPA-Termin-Update gesendet am ';
+    logAction = 'SEPA_UPDATE_SENT';
+    logLabel = 'SEPA-Termin-Update gesendet an ';
+  }
+
+  const proofFileName = `${dateIso}_${safeLast}_${safeFirst}_${fileTag}_${safeRef}.txt`;
 
   const proofContent =
-    `BELEG: GESENDETE SEPA-VORABINFORMATION (PRE-NOTIFICATION)\n` +
+    `${proofTitle}\n` +
     `======================================================================\n` +
     `Versanddatum:   ${dateGerman} Uhr\n` +
     `Absender:       ${VEREIN_GMAIL} (Reply-To: ${replyToAddr})\n` +
@@ -926,7 +948,7 @@ function handleSendPreNotification(data) {
 
   folders.preNotifs.createFile(proofFileName, proofContent, MimeType.PLAIN_TEXT);
 
-  // 3. Status im Google Sheet auf "Aktiv" setzen und Versanddatum vermerken
+  // 3. Status im Google Sheet auf "Aktiv" setzen (außer Gekündigt) und Versanddatum vermerken
   const sheet = ensureMainSheetHeaders();
   const lastRow = sheet.getLastRow();
   const shortDate = Utilities.formatDate(now, 'Europe/Berlin', 'dd.MM.yyyy');
@@ -934,19 +956,26 @@ function handleSendPreNotification(data) {
   if (lastRow > 1) {
     const targetRow = findMemberRow(sheet, data.rowNumber, data.email, data.mandateRef);
     if (targetRow >= 2) {
-      sheet.getRange(targetRow, 2).setValue('Aktiv');
+      const currentStatus = String(sheet.getRange(targetRow, 2).getValue() || '').trim();
+      if (currentStatus !== 'Gekündigt') {
+        sheet.getRange(targetRow, 2).setValue('Aktiv');
+      }
+      const existingEmail = String(sheet.getRange(targetRow, 5).getValue() || '').trim();
+      if (!existingEmail && data.email) {
+        sheet.getRange(targetRow, 5).setValue(String(data.email).trim());
+      }
       if (data.mandateRef) {
         sheet.getRange(targetRow, 19).setValue(data.mandateRef);
       }
       const currentNotes = String(sheet.getRange(targetRow, 18).getValue() || '').trim();
-      const noteEntry = `Pre-Notif gesendet am ${shortDate}`;
+      const noteEntry = `${notePrefix}${shortDate}`;
       if (!currentNotes.includes(noteEntry)) {
         sheet.getRange(targetRow, 18).setValue(currentNotes ? `${currentNotes} · ${noteEntry}` : noteEntry);
       }
     }
   }
 
-  appendSystemLog('PRE_NOTIF_SENT', 'SEPA-Vorabinformation gesendet an ' + data.email, proofFileName);
+  appendSystemLog(logAction, logLabel + data.email, proofFileName);
 
   return jsonResponse({
     result: 'success',
