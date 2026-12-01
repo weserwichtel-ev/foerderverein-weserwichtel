@@ -143,77 +143,145 @@
   <!-- TOP HEADER / NAVIGATION                                                   -->
   <!-- ========================================================================= -->
   <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E6E1D5] shadow-xs">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
         <img src="assets/img/icon-192.png" alt="Logo" class="w-9 h-9 rounded-xl border border-[#1B4D3E]/20 shadow-2xs shrink-0" />
-        <div>
-          <div class="flex items-center gap-2">
-            <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">Vorstands-Portal</h1>
-            <span id="connectionStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-              <span id="connectionStatusLabel">Verbunden mit Google Drive</span>
+        <div class="min-w-0">
+          <div class="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2 min-w-0">
+            <h1 class="text-sm sm:text-base lg:text-lg font-bold text-slate-900 leading-tight whitespace-nowrap">Vorstands-Portal</h1>
+            <span id="connectionStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 w-fit max-w-full min-w-0">
+              <span id="connectionStatusDot" class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+              <span id="connectionStatusLabel" class="truncate max-w-[145px] sm:max-w-[230px] xl:max-w-none">Verbunden mit Google Drive</span>
             </span>
           </div>
-          <p class="text-[11px] text-slate-500">Förderverein der Kita Weserwichtel e.V. · Schatzmeister & Mitgliederverwaltung</p>
+          <p class="hidden md:block text-[11px] text-slate-500 truncate mt-0.5">Förderverein der Kita Weserwichtel e.V. · Schatzmeister & Mitgliederverwaltung</p>
         </div>
       </div>
 
-      <!-- Top Action Buttons -->
-      <div class="flex flex-wrap items-center gap-2">
-        <!-- Beginner Guide (admin-only page) -->
-        <a href="admin-anleitung.html" id="openGuideBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-[#1B4D3E] border border-emerald-300 text-xs font-bold transition-colors" title="Schritt-für-Schritt-Anleitung für neue Vorstandsmitglieder – ganz ohne Technik-Kenntnisse">
-          <span>📖</span>
-          <span>Anleitung</span>
-        </a>
-
-        <!-- Print Blank Form -->
-        <button id="printBlankFormBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold transition-colors" title="Druckt die offizielle DIN-A4 Druckvorlage für handschriftliche Mitgliedsanträge">
-          <span>🖨️</span>
-          <span class="hidden sm:inline">Vorlage drucken</span>
-        </button>
-
-        <!-- Paper Scan Member -->
-        <button id="openPaperScanModalBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-300 text-xs font-bold transition-colors" title="Handschriftlichen Papierantrag mit Smartphone-Foto oder Scan erfassen">
-          <span>📷</span>
-          <span>Papierantrag erfassen</span>
-        </button>
-
-        <!-- 1. Inbox PDF Scanner -->
-        <button id="scanInboxBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold transition-colors" title="Durchsucht das Vereins-Postfach automatisch nach neuen unterschriebenen Antrags-PDFs">
+      <!-- Compact Top Action Bar + Grouped Menu Dropdown -->
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- Daily Action 1: Inbox PDF Scanner (lg+) -->
+        <button type="button" id="scanInboxBtn" class="hidden lg:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold whitespace-nowrap transition-colors" title="Durchsucht das Vereins-Postfach automatisch nach neuen unterschriebenen Antrags-PDFs">
           <span>📥</span>
-          <span>E-Mail-Postfach nach PDFs scannen</span>
+          <span>Postfach scannen</span>
         </button>
 
-        <!-- 2. Locked Google Drive Folders Quick Access -->
-        <button id="openFoldersModalBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors" title="Zeigt die fest verdrahteten Google Drive Ordner">
-          <span>📁</span>
-          <span class="hidden sm:inline">Google Drive Ordner</span>
+        <!-- Daily Action 2: Paper Scan Member (lg+) -->
+        <button type="button" id="openPaperScanModalBtn" class="hidden lg:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-300 text-xs font-bold whitespace-nowrap transition-colors" title="Handschriftlichen Papierantrag mit Smartphone-Foto oder Scan erfassen">
+          <span>📷</span>
+          <span>Papierantrag<span class="hidden xl:inline"> erfassen</span></span>
         </button>
 
-        <!-- 3. Install as Desktop/Mobile App -->
-        <button id="installAppBtn" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#1B4D3E] border border-emerald-200 text-xs font-bold transition-colors">
-          <span>📲</span>
-          <span class="hidden md:inline">Als App installieren</span>
-        </button>
-
-        <!-- 4. Refresh -->
-        <button id="refreshDataBtn" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1B4D3E] hover:bg-[#003629] text-white text-xs font-bold shadow-2xs transition-colors">
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <!-- Daily Action 3: Refresh (always visible) -->
+        <button type="button" id="refreshDataBtn" class="inline-flex items-center justify-center gap-1.5 h-9 w-9 sm:w-auto sm:px-3.5 rounded-xl bg-[#1B4D3E] hover:bg-[#003629] text-white text-xs font-bold shadow-2xs whitespace-nowrap transition-colors" title="Mitgliederliste aktualisieren">
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
           </svg>
-          <span>Aktualisieren</span>
+          <span class="hidden sm:inline">Aktualisieren</span>
         </button>
 
-        <!-- 5. Dark Mode Toggle -->
-        <button type="button" id="themeToggleBtn" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors" title="Dunkelmodus / Hellmodus umschalten" aria-label="Darstellung umschalten">
-          <span id="themeToggleIcon">🌙</span>
-          <span id="themeToggleLabel" class="hidden xl:inline">Dunkel</span>
-        </button>
+        <!-- Grouped Dropdown Menu -->
+        <div id="headerMenuContainer" class="relative">
+          <button
+            type="button"
+            id="headerMenuBtn"
+            aria-haspopup="true"
+            aria-expanded="false"
+            aria-controls="headerMenuDropdown"
+            class="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold whitespace-nowrap transition-colors"
+            title="Weitere Werkzeuge, Darstellung & Abmelden"
+          >
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+            <span>Menü</span>
+            <svg id="headerMenuChevron" class="w-3.5 h-3.5 shrink-0 transition-transform duration-150" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
 
-        <!-- 6. Logout -->
-        <button id="logoutBtn" class="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors text-xs" title="Sicher abmelden">
-          🔒
-        </button>
+          <div
+            id="headerMenuDropdown"
+            role="menu"
+            aria-label="Portal-Menü"
+            class="header-menu-dropdown hidden absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl bg-white border border-[#E6E1D5] z-50 overflow-hidden"
+          >
+            <!-- Section 1: Mobile/Tablet Quick Actions (< lg) -->
+            <div class="lg:hidden p-1.5 border-b border-slate-100">
+              <div class="px-3 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Anträge erfassen</div>
+              <button type="button" id="mobileScanInboxBtn" role="menuitem" class="w-full flex items-start gap-3 px-3 py-2 rounded-xl hover:bg-amber-50 text-left transition-colors">
+                <span class="text-base leading-none mt-0.5 shrink-0">📥</span>
+                <span class="min-w-0">
+                  <span id="mobileScanInboxLabel" class="block text-xs font-bold text-slate-800">Postfach nach PDFs scannen</span>
+                  <span class="block text-[11px] text-slate-500">Neue Antrags-PDFs im Vereins-Postfach suchen</span>
+                </span>
+              </button>
+              <button type="button" id="mobileOpenPaperScanBtn" role="menuitem" class="w-full flex items-start gap-3 px-3 py-2 rounded-xl hover:bg-purple-50 text-left transition-colors">
+                <span class="text-base leading-none mt-0.5 shrink-0">📷</span>
+                <span class="min-w-0">
+                  <span class="block text-xs font-bold text-slate-800">Papierantrag erfassen</span>
+                  <span class="block text-[11px] text-slate-500">Foto oder Scan abtippen &amp; speichern</span>
+                </span>
+              </button>
+            </div>
+
+            <!-- Section 2: Werkzeuge & Hilfe -->
+            <div class="p-1.5 border-b border-slate-100">
+              <div class="px-3 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Werkzeuge &amp; Hilfe</div>
+              <a href="admin-anleitung.html" id="openGuideBtn" role="menuitem" class="w-full flex items-start gap-3 px-3 py-2 rounded-xl hover:bg-emerald-50 text-left transition-colors">
+                <span class="text-base leading-none mt-0.5 shrink-0">📖</span>
+                <span class="min-w-0">
+                  <span class="block text-xs font-bold text-slate-800">Anleitung öffnen</span>
+                  <span class="block text-[11px] text-slate-500">Schritt-für-Schritt-Hilfe für den Vorstand</span>
+                </span>
+              </a>
+              <button type="button" id="printBlankFormBtn" role="menuitem" class="w-full flex items-start gap-3 px-3 py-2 rounded-xl hover:bg-slate-100 text-left transition-colors">
+                <span class="text-base leading-none mt-0.5 shrink-0">🖨️</span>
+                <span class="min-w-0">
+                  <span class="block text-xs font-bold text-slate-800">Vorlage drucken</span>
+                  <span class="block text-[11px] text-slate-500">Offizieller DIN-A4 Blanko-Mitgliedsantrag</span>
+                </span>
+              </button>
+              <button type="button" id="openFoldersModalBtn" role="menuitem" class="w-full flex items-start gap-3 px-3 py-2 rounded-xl hover:bg-slate-100 text-left transition-colors">
+                <span class="text-base leading-none mt-0.5 shrink-0">📁</span>
+                <span class="min-w-0">
+                  <span class="block text-xs font-bold text-slate-800">Google Drive Ordner</span>
+                  <span class="block text-[11px] text-slate-500">Direktlinks zur Ablage &amp; Systemeinstellungen</span>
+                </span>
+              </button>
+              <button type="button" id="installAppBtn" role="menuitem" class="w-full flex items-start gap-3 px-3 py-2 rounded-xl hover:bg-emerald-50 text-left transition-colors">
+                <span class="text-base leading-none mt-0.5 shrink-0">📲</span>
+                <span class="min-w-0">
+                  <span class="block text-xs font-bold text-slate-800">Als App installieren</span>
+                  <span class="block text-[11px] text-slate-500">Auf Startbildschirm oder Desktop ablegen</span>
+                </span>
+              </button>
+            </div>
+
+            <!-- Section 3: Darstellung (Segmented Light/Dark Switch) -->
+            <div class="px-3.5 py-3 border-b border-slate-100 bg-slate-50/60">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Darstellung</div>
+              <div class="theme-segment-track grid grid-cols-2 gap-1 p-1 rounded-xl" role="group" aria-label="Farbschema wählen">
+                <button type="button" id="themeLightBtn" class="theme-segment-btn inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-xs font-semibold transition-all" aria-pressed="true">
+                  <span>☀️</span>
+                  <span>Hell</span>
+                </button>
+                <button type="button" id="themeDarkBtn" class="theme-segment-btn inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-xs font-semibold transition-all" aria-pressed="false">
+                  <span>🌙</span>
+                  <span>Dunkel</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Section 4: Abmelden -->
+            <div class="p-1.5">
+              <button type="button" id="logoutBtn" role="menuitem" class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-red-600 hover:bg-red-50 text-xs font-bold text-left transition-colors">
+                <span class="text-sm shrink-0">🔒</span>
+                <span>Sicher abmelden</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </header>

@@ -9,7 +9,7 @@
  * - Falls back to local cache only when offline.
  */
 
-const CACHE_NAME = 'ww-admin-v2.1.1';
+const CACHE_NAME = 'ww-admin-v2.2.0';
 const ASSETS_TO_CACHE = [
   './admin.html',
   './admin-anleitung.html',

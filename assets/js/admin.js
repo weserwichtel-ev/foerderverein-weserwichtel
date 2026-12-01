@@ -408,12 +408,23 @@
     loginThemeToggleBtn: document.getElementById('loginThemeToggleBtn'),
 
     connectionStatusBadge: document.getElementById('connectionStatusBadge'),
+    connectionStatusDot: document.getElementById('connectionStatusDot'),
     connectionStatusLabel: document.getElementById('connectionStatusLabel'),
+    headerMenuContainer: document.getElementById('headerMenuContainer'),
+    headerMenuBtn: document.getElementById('headerMenuBtn'),
+    headerMenuChevron: document.getElementById('headerMenuChevron'),
+    headerMenuDropdown: document.getElementById('headerMenuDropdown'),
+    openGuideBtn: document.getElementById('openGuideBtn'),
     scanInboxBtn: document.getElementById('scanInboxBtn'),
+    mobileScanInboxBtn: document.getElementById('mobileScanInboxBtn'),
+    mobileScanInboxLabel: document.getElementById('mobileScanInboxLabel'),
+    mobileOpenPaperScanBtn: document.getElementById('mobileOpenPaperScanBtn'),
     openFoldersModalBtn: document.getElementById('openFoldersModalBtn'),
     openMaintainerModalBtn: document.getElementById('openMaintainerModalBtn'),
     installAppBtn: document.getElementById('installAppBtn'),
     refreshDataBtn: document.getElementById('refreshDataBtn'),
+    themeLightBtn: document.getElementById('themeLightBtn'),
+    themeDarkBtn: document.getElementById('themeDarkBtn'),
     themeToggleBtn: document.getElementById('themeToggleBtn'),
     themeToggleIcon: document.getElementById('themeToggleIcon'),
     themeToggleLabel: document.getElementById('themeToggleLabel'),
@@ -639,9 +650,40 @@
       el.themeToggleBtn.title = isDark ? 'Zum Hellmodus wechseln' : 'Zum Dunkelmodus wechseln';
       el.themeToggleBtn.setAttribute('aria-pressed', String(isDark));
     }
+    if (el.themeLightBtn) {
+      el.themeLightBtn.classList.toggle('is-active', !isDark);
+      el.themeLightBtn.setAttribute('aria-pressed', String(!isDark));
+    }
+    if (el.themeDarkBtn) {
+      el.themeDarkBtn.classList.toggle('is-active', isDark);
+      el.themeDarkBtn.setAttribute('aria-pressed', String(isDark));
+    }
     if (el.loginThemeToggleBtn) {
       el.loginThemeToggleBtn.textContent = isDark ? '☀️ Hellmodus' : '🌙 Dunkelmodus';
       el.loginThemeToggleBtn.setAttribute('aria-pressed', String(isDark));
+    }
+  }
+
+  function openHeaderMenu() {
+    if (!el.headerMenuDropdown || !el.headerMenuBtn) return;
+    el.headerMenuDropdown.classList.remove('hidden');
+    el.headerMenuBtn.setAttribute('aria-expanded', 'true');
+    if (el.headerMenuChevron) el.headerMenuChevron.classList.add('rotate-180');
+  }
+
+  function closeHeaderMenu() {
+    if (!el.headerMenuDropdown || !el.headerMenuBtn) return;
+    el.headerMenuDropdown.classList.add('hidden');
+    el.headerMenuBtn.setAttribute('aria-expanded', 'false');
+    if (el.headerMenuChevron) el.headerMenuChevron.classList.remove('rotate-180');
+  }
+
+  function toggleHeaderMenu() {
+    if (!el.headerMenuDropdown) return;
+    if (el.headerMenuDropdown.classList.contains('hidden')) {
+      openHeaderMenu();
+    } else {
+      closeHeaderMenu();
     }
   }
 
@@ -909,6 +951,7 @@
   }
 
   function handleLogout(reasonMsg) {
+    closeHeaderMenu();
     state.sessionToken = '';
     state.isAuthenticated = false;
     state.isDemoMode = false;
@@ -1046,10 +1089,12 @@
   function updateConnectionBadge() {
     if (!el.connectionStatusBadge || !el.connectionStatusLabel) return;
     if (state.isDemoMode) {
-      el.connectionStatusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-300';
+      el.connectionStatusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-300 w-fit max-w-full min-w-0';
+      if (el.connectionStatusDot) el.connectionStatusDot.className = 'w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0';
       el.connectionStatusLabel.textContent = 'Offline-Testansicht (Lokale Demo-Daten)';
     } else {
-      el.connectionStatusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200';
+      el.connectionStatusBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 w-fit max-w-full min-w-0';
+      if (el.connectionStatusDot) el.connectionStatusDot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0';
       el.connectionStatusLabel.textContent = 'Live verbunden mit Google Drive & Sheets';
     }
   }
@@ -1455,9 +1500,13 @@
       return;
     }
 
-    el.scanInboxBtn.disabled = true;
-    const origText = el.scanInboxBtn.innerHTML;
-    el.scanInboxBtn.innerHTML = '<span>⏳ Durchsuche Vereins-Postfach...</span>';
+    if (el.scanInboxBtn) el.scanInboxBtn.disabled = true;
+    if (el.mobileScanInboxBtn) el.mobileScanInboxBtn.disabled = true;
+    const origText = el.scanInboxBtn ? el.scanInboxBtn.innerHTML : '';
+    const origMobileLabel = el.mobileScanInboxLabel ? el.mobileScanInboxLabel.textContent : '';
+    if (el.scanInboxBtn) el.scanInboxBtn.innerHTML = '<span>⏳ Scanne Postfach…</span>';
+    if (el.mobileScanInboxLabel) el.mobileScanInboxLabel.textContent = '⏳ Durchsuche Postfach…';
+    showToast('Durchsuche Vereins-Postfach nach neuen PDFs…', 'info');
 
     try {
       const res = await callBackendApi({ action: 'scanInboxForPdfs' });
@@ -1468,8 +1517,12 @@
     } catch (err) {
       showToast('Fehler beim Postfach-Scan: ' + err.message, 'warning');
     } finally {
-      el.scanInboxBtn.disabled = false;
-      el.scanInboxBtn.innerHTML = origText;
+      if (el.scanInboxBtn) {
+        el.scanInboxBtn.disabled = false;
+        el.scanInboxBtn.innerHTML = origText;
+      }
+      if (el.mobileScanInboxBtn) el.mobileScanInboxBtn.disabled = false;
+      if (el.mobileScanInboxLabel) el.mobileScanInboxLabel.textContent = origMobileLabel;
     }
   }
 
@@ -2964,12 +3017,65 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     if (el.loginForm) el.loginForm.addEventListener('submit', handleLoginSubmit);
     if (el.requestEmailPinBtn) el.requestEmailPinBtn.addEventListener('click', handleRequestEmailPin);
     if (el.enterDemoModeBtn) el.enterDemoModeBtn.addEventListener('click', enterDemoMode);
-    if (el.logoutBtn) el.logoutBtn.addEventListener('click', () => handleLogout());
+    if (el.logoutBtn) {
+      el.logoutBtn.addEventListener('click', () => {
+        closeHeaderMenu();
+        handleLogout();
+      });
+    }
     if (el.refreshDataBtn) el.refreshDataBtn.addEventListener('click', fetchMembers);
     if (el.scanInboxBtn) el.scanInboxBtn.addEventListener('click', handleScanInbox);
 
+    // Header Dropdown Menu & Mobile Quick Actions
+    if (el.headerMenuBtn) {
+      el.headerMenuBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleHeaderMenu();
+      });
+    }
+    if (el.mobileScanInboxBtn) {
+      el.mobileScanInboxBtn.addEventListener('click', () => {
+        closeHeaderMenu();
+        handleScanInbox();
+      });
+    }
+    if (el.mobileOpenPaperScanBtn) {
+      el.mobileOpenPaperScanBtn.addEventListener('click', () => {
+        closeHeaderMenu();
+        openPaperScanModal();
+      });
+    }
+    if (el.openGuideBtn) {
+      el.openGuideBtn.addEventListener('click', () => closeHeaderMenu());
+    }
+    document.addEventListener('click', (e) => {
+      if (
+        el.headerMenuDropdown &&
+        !el.headerMenuDropdown.classList.contains('hidden') &&
+        el.headerMenuContainer &&
+        !el.headerMenuContainer.contains(e.target)
+      ) {
+        closeHeaderMenu();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (
+        e.key === 'Escape' &&
+        el.headerMenuDropdown &&
+        !el.headerMenuDropdown.classList.contains('hidden')
+      ) {
+        closeHeaderMenu();
+        if (el.headerMenuBtn) el.headerMenuBtn.focus();
+      }
+    });
+
     // Druckvorlage & Papierantrag-Scanner Buttons
-    if (el.printBlankFormBtn) el.printBlankFormBtn.addEventListener('click', handlePrintBlankForm);
+    if (el.printBlankFormBtn) {
+      el.printBlankFormBtn.addEventListener('click', () => {
+        closeHeaderMenu();
+        handlePrintBlankForm();
+      });
+    }
     if (el.openPaperScanModalBtn) el.openPaperScanModalBtn.addEventListener('click', openPaperScanModal);
     if (el.quickAddPaperMemberBtn) el.quickAddPaperMemberBtn.addEventListener('click', openPaperScanModal);
     if (el.closePaperScanModalBtn) el.closePaperScanModalBtn.addEventListener('click', closePaperScanModal);
@@ -3197,13 +3303,20 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     }
 
     // Folders & Maintainer Modal
-    if (el.openFoldersModalBtn) el.openFoldersModalBtn.addEventListener('click', () => el.foldersModal.classList.remove('hidden'));
+    if (el.openFoldersModalBtn) {
+      el.openFoldersModalBtn.addEventListener('click', () => {
+        closeHeaderMenu();
+        el.foldersModal.classList.remove('hidden');
+      });
+    }
     if (el.openMaintainerModalBtn) el.openMaintainerModalBtn.addEventListener('click', () => el.foldersModal.classList.remove('hidden'));
     if (el.closeFoldersModalBtn) el.closeFoldersModalBtn.addEventListener('click', () => el.foldersModal.classList.add('hidden'));
     if (el.healFoldersBtn) el.healFoldersBtn.addEventListener('click', handleHealFolders);
     if (el.loadSystemLogsBtn) el.loadSystemLogsBtn.addEventListener('click', handleLoadSystemLogs);
     if (el.toggleCustomDomainBtn) el.toggleCustomDomainBtn.addEventListener('click', handleToggleCustomDomain);
     if (el.saveAdminPasswordBtn) el.saveAdminPasswordBtn.addEventListener('click', handleSaveAdminPassword);
+    if (el.themeLightBtn) el.themeLightBtn.addEventListener('click', () => applyTheme('light', true));
+    if (el.themeDarkBtn) el.themeDarkBtn.addEventListener('click', () => applyTheme('dark', true));
     if (el.themeToggleBtn) el.themeToggleBtn.addEventListener('click', toggleTheme);
     if (el.loginThemeToggleBtn) el.loginThemeToggleBtn.addEventListener('click', toggleTheme);
   }
@@ -3226,6 +3339,7 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
 
     if (el.installAppBtn) {
       el.installAppBtn.addEventListener('click', () => {
+        closeHeaderMenu();
         if (deferredPrompt) {
           deferredPrompt.prompt();
           deferredPrompt = null;
