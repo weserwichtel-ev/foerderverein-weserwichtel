@@ -243,6 +243,96 @@
     };
   }
 
+  function isMemberCurrentlyCovered(member) {
+    if (!member) return false;
+    const startYM = getMemberStartMonth(member);
+    const nextDueYM = getMemberNextDueMonth(member);
+    const currentYM = getCurrentYM();
+    const hasPaidHistory = Array.isArray(member.paidYears) && member.paidYears.length > 0;
+    return Boolean((hasPaidHistory || (nextDueYM && startYM && nextDueYM > startYM)) && nextDueYM > currentYM);
+  }
+
+  function buildManualBookingDraft(member) {
+    const origBooked = isMemberCurrentlyCovered(member);
+    const origPaidYears = Array.isArray(member && member.paidYears)
+      ? member.paidYears.map(s => String(s || '').trim()).filter(Boolean)
+      : [];
+    const origNextDueYM = getMemberNextDueMonth(member);
+    const origStartYM = origBooked
+      ? resolveRetroBillingDates(member).coveredStartYM
+      : (origNextDueYM || getMemberStartMonth(member));
+    return {
+      origBooked,
+      origStartYM,
+      origPaidYears,
+      origNextDueYM,
+      booked: origBooked,
+      startYM: origStartYM
+    };
+  }
+
+  function computeManualBookingOutcome(member, draft) {
+    if (!member || !draft) {
+      return { changed: false, paidYears: [], nextDueMonth: '', periodLabel: '', actionType: 'none' };
+    }
+    const startYM = normalizeYearMonth(draft.startYM) || draft.origStartYM || getMemberStartMonth(member);
+    const changed = (draft.booked !== draft.origBooked) || (draft.booked && startYM !== draft.origStartYM);
+    if (!changed) {
+      return {
+        changed: false,
+        paidYears: [...draft.origPaidYears],
+        nextDueMonth: draft.origNextDueYM,
+        periodLabel: formatPeriodAscii(startYM),
+        actionType: 'none'
+      };
+    }
+
+    if (draft.booked) {
+      const periodLabel = formatPeriodAscii(startYM);
+      const newNextDueYM = addMonthsYM(startYM, 12);
+      const newPaidYears = [...draft.origPaidYears];
+      if (draft.origBooked && draft.origStartYM && draft.origStartYM !== startYM) {
+        const oldPeriodLabel = formatPeriodAscii(draft.origStartYM);
+        const oldIdx = newPaidYears.indexOf(oldPeriodLabel);
+        if (oldIdx !== -1) {
+          newPaidYears.splice(oldIdx, 1);
+        } else if (newPaidYears.length > 0) {
+          const last = newPaidYears[newPaidYears.length - 1];
+          if (/^\d{2}[./]\d{4}\s*[-–]\s*\d{2}[./]\d{4}$/.test(last) || /^\d{4}$/.test(last)) {
+            newPaidYears.pop();
+          }
+        }
+      }
+      if (!newPaidYears.includes(periodLabel)) {
+        newPaidYears.push(periodLabel);
+      }
+      return {
+        changed: true,
+        paidYears: newPaidYears,
+        nextDueMonth: newNextDueYM,
+        periodLabel,
+        actionType: draft.origBooked ? 'adjusted' : 'marked_paid'
+      };
+    }
+
+    const remaining = [...draft.origPaidYears];
+    const oldPeriodLabel = formatPeriodAscii(draft.origStartYM);
+    const matchIdx = remaining.lastIndexOf(oldPeriodLabel);
+    if (matchIdx !== -1) {
+      remaining.splice(matchIdx, 1);
+    } else if (remaining.length > 0) {
+      remaining.pop();
+    }
+    const resetNextDueYM = deriveNextDueMonth(member.entryDate, remaining, '');
+    return {
+      changed: true,
+      paidYears: remaining,
+      nextDueMonth: resetNextDueYM,
+      periodLabel: '',
+      actionType: 'marked_unpaid'
+    };
+  }
+
   function generateMandateRef(yearStr) {
     const yr = String(yearStr || CURRENT_YEAR).replace(/[^0-9]/g, '').slice(0, 4) || CURRENT_YEAR;
     const existingRefs = new Set(
@@ -383,6 +473,10 @@
     unmaskedIbans: new Set(),
     sepaCutoffMonth: getDefaultCollectionCutoffYM(),
     sepaSelectedIds: new Set(),
+    manualBookingDrafts: {},
+    manualBookingsFilter: 'ALL',
+    manualBookingsSearch: '',
+    manualBookingsFocusedMemberId: null,
     lastFetchedAt: 0,
     paperMandateManuallyEdited: false,
     paperNextDueManuallyEdited: false,
@@ -497,6 +591,22 @@
     sepaMarkCollectedCheck: document.getElementById('sepaMarkCollectedCheck'),
     downloadSepaXmlBtn: document.getElementById('downloadSepaXmlBtn'),
 
+    // Manual Bank Bookings Modal
+    openManualBookingsModalBtn: document.getElementById('openManualBookingsModalBtn'),
+    manualBookingsModal: document.getElementById('manualBookingsModal'),
+    manualBookingsModalTitle: document.getElementById('manualBookingsModalTitle'),
+    manualBookingsModalSubtitle: document.getElementById('manualBookingsModalSubtitle'),
+    closeManualBookingsModalBtn: document.getElementById('closeManualBookingsModalBtn'),
+    cancelManualBookingsModalBtn: document.getElementById('cancelManualBookingsModalBtn'),
+    manualBookingsSearchInput: document.getElementById('manualBookingsSearchInput'),
+    manualBookingsShowAllBtn: document.getElementById('manualBookingsShowAllBtn'),
+    manualBookingDefaultDate: document.getElementById('manualBookingDefaultDate'),
+    manualBookingsSummaryText: document.getElementById('manualBookingsSummaryText'),
+    manualBookingsFilterGroup: document.getElementById('manualBookingsFilterGroup'),
+    manualBookingsList: document.getElementById('manualBookingsList'),
+    manualBookingsArchiveCsvCheck: document.getElementById('manualBookingsArchiveCsvCheck'),
+    saveManualBookingsBtn: document.getElementById('saveManualBookingsBtn'),
+
     // Manage / Cancel Member Modal
     manageMemberModal: document.getElementById('manageMemberModal'),
     closeManageMemberModalBtn: document.getElementById('closeManageMemberModalBtn'),
@@ -513,6 +623,8 @@
     editMandateRef: document.getElementById('editMandateRef'),
     editNextDueMonth: document.getElementById('editNextDueMonth'),
     editPaidYears: document.getElementById('editPaidYears'),
+    quickMarkPaidInManageBtn: document.getElementById('quickMarkPaidInManageBtn'),
+    quickUndoPaidInManageBtn: document.getElementById('quickUndoPaidInManageBtn'),
     editNotes: document.getElementById('editNotes'),
     editNewsletterCheck: document.getElementById('editNewsletterCheck'),
     editVolunteerCheck: document.getElementById('editVolunteerCheck'),
@@ -1287,20 +1399,10 @@
 
       // --- SCHRITT 3 HTML: Rollierender Jahresbeitrag SEPA-Einzug ---
       let step3Html = '';
+      const isCurrentlyPaid = isMemberCurrentlyCovered(member);
       if (isCancelled) {
         step3Html = `<span class="text-[11px] text-rose-700 font-bold">⛔ SEPA-Mandat gesperrt</span>`;
-      } else if (!isActive || !hasPdf) {
-        step3Html = `<span class="text-[11px] text-slate-400">🔒 Erst nach Schritt 2</span>`;
-      } else if (nextDueYM <= currentYM) {
-        step3Html = `
-          <div class="space-y-0.5">
-            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-900">
-              ⏳ Fällig (${formatYMShort(nextDueYM)})
-            </span>
-            <div class="text-[10px] text-slate-500">Wird im SEPA-XML berücksichtigt</div>
-          </div>
-        `;
-      } else if (hasPaidHistory || nextDueYM > startYM) {
+      } else if (isCurrentlyPaid) {
         const coveredUntilYM = addMonthsYM(nextDueYM, -1);
         step3Html = `
           <div class="space-y-0.5">
@@ -1308,6 +1410,33 @@
               ✅ Bezahlt bis ${formatYMShort(coveredUntilYM)}
             </span>
             <div class="text-[10px] text-slate-400">Nächster Einzug: ${formatYMShort(nextDueYM)}</div>
+            ${(!isActive || !hasPdf) ? `<div class="text-[10px] text-amber-700 font-medium">⚠️ Schritt 1/2 noch offen</div>` : ''}
+            <div>
+              <button type="button" class="open-manual-booking-btn text-[10px] font-semibold text-slate-500 hover:text-[#1B4D3E] underline" data-id="${member.id}">
+                ✏️ Buchung anpassen
+              </button>
+            </div>
+          </div>
+        `;
+      } else if (!isActive || !hasPdf) {
+        step3Html = `
+          <div class="space-y-0.5">
+            <span class="text-[11px] text-slate-400 block">🔒 Erst nach Schritt 2</span>
+            <button type="button" class="open-manual-booking-btn text-[10px] font-semibold text-amber-800 hover:text-amber-950 underline" data-id="${member.id}">
+              💳 Manuell gebucht?
+            </button>
+          </div>
+        `;
+      } else if (nextDueYM <= currentYM) {
+        step3Html = `
+          <div class="space-y-0.5">
+            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-900">
+              ⏳ Fällig (${formatYMShort(nextDueYM)})
+            </span>
+            <div class="text-[10px] text-slate-500">Wird im SEPA-XML berücksichtigt</div>
+            <button type="button" class="open-manual-booking-btn text-[10px] font-semibold text-amber-800 hover:text-amber-950 underline" data-id="${member.id}">
+              💳 Als manuell gebucht markieren
+            </button>
           </div>
         `;
       } else {
@@ -1317,6 +1446,9 @@
               🗓️ Einzug ab ${formatYMShort(nextDueYM)}
             </span>
             <div class="text-[10px] text-slate-500">Mitgliedschaft ab ${formatFirstOfMonthDe(nextDueYM)}</div>
+            <button type="button" class="open-manual-booking-btn text-[10px] font-semibold text-amber-800 hover:text-amber-950 underline" data-id="${member.id}">
+              💳 Als manuell gebucht markieren
+            </button>
           </div>
         `;
       }
@@ -1430,6 +1562,14 @@
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-id');
         openCancellationEmailModal(id);
+      });
+    });
+
+    // Step 3: Open Manual Bank Bookings Modal for member
+    el.membersTableBody.querySelectorAll('.open-manual-booking-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        openManualBookingsModal(id);
       });
     });
 
@@ -2275,6 +2415,320 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     } finally {
       el.downloadSepaXmlBtn.disabled = false;
       el.downloadSepaXmlBtn.innerHTML = '<span>📥 pain.008 XML herunterladen & im Drive archivieren</span>';
+    }
+  }
+
+  /**
+   * Manual Bank Bookings Modal (Reconciliation for bookings made directly in Skatbank without XML)
+   */
+  function updateManualBookingsFilterUi() {
+    if (!el.manualBookingsFilterGroup) return;
+    el.manualBookingsFilterGroup.querySelectorAll('.mb-filter-btn').forEach(btn => {
+      const f = btn.getAttribute('data-mb-filter') || 'ALL';
+      if (f === state.manualBookingsFilter) {
+        btn.className = 'mb-filter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1B4D3E] text-white transition-colors';
+      } else {
+        btn.className = 'mb-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200 transition-colors';
+      }
+    });
+  }
+
+  async function openManualBookingsModal(focusedMemberId = null) {
+    if (!state.isDemoMode && el.openManualBookingsModalBtn && !focusedMemberId) {
+      const origHtml = el.openManualBookingsModalBtn.innerHTML;
+      el.openManualBookingsModalBtn.disabled = true;
+      el.openManualBookingsModalBtn.innerHTML = '<span>⏳ Lade aktuelle Liste...</span>';
+      try {
+        await fetchMembers({ silent: true });
+      } finally {
+        el.openManualBookingsModalBtn.disabled = false;
+        el.openManualBookingsModalBtn.innerHTML = origHtml;
+      }
+    }
+
+    state.manualBookingDrafts = {};
+    state.members.forEach(m => {
+      if (m.status !== 'Gekündigt') {
+        state.manualBookingDrafts[m.id] = buildManualBookingDraft(m);
+      }
+    });
+
+    state.manualBookingsFocusedMemberId = focusedMemberId || null;
+    state.manualBookingsFilter = 'ALL';
+    state.manualBookingsSearch = '';
+    if (el.manualBookingsSearchInput) el.manualBookingsSearchInput.value = '';
+    if (el.manualBookingDefaultDate && !el.manualBookingDefaultDate.value) {
+      el.manualBookingDefaultDate.value = '';
+    }
+    if (el.manualBookingsShowAllBtn) {
+      el.manualBookingsShowAllBtn.classList.toggle('hidden', !focusedMemberId);
+    }
+    updateManualBookingsFilterUi();
+    renderManualBookingsList();
+    if (el.manualBookingsModal) el.manualBookingsModal.classList.remove('hidden');
+  }
+
+  function closeManualBookingsModal() {
+    if (el.manualBookingsModal) el.manualBookingsModal.classList.add('hidden');
+    state.manualBookingsFocusedMemberId = null;
+  }
+
+  function renderManualBookingsList() {
+    if (!el.manualBookingsList) return;
+    el.manualBookingsList.innerHTML = '';
+
+    const nonCancelled = state.members.filter(m => m.status !== 'Gekündigt');
+    let totalChangedCount = 0;
+    let newlyMarkedSum = 0;
+
+    nonCancelled.forEach(m => {
+      const draft = state.manualBookingDrafts[m.id] || buildManualBookingDraft(m);
+      const outcome = computeManualBookingOutcome(m, draft);
+      if (outcome.changed) {
+        totalChangedCount++;
+        if (outcome.actionType === 'marked_paid') {
+          newlyMarkedSum += parseFloat(m.fee || 24);
+        }
+      }
+    });
+
+    if (el.manualBookingsSummaryText) {
+      el.manualBookingsSummaryText.textContent = totalChangedCount === 0
+        ? '0 Änderungen'
+        : `${totalChangedCount} Änderung${totalChangedCount === 1 ? '' : 'en'}${newlyMarkedSum > 0 ? ` (+${formatCurrency(newlyMarkedSum)} gebucht)` : ''}`;
+    }
+    if (el.saveManualBookingsBtn) {
+      el.saveManualBookingsBtn.disabled = totalChangedCount === 0;
+    }
+
+    const filtered = nonCancelled.filter(member => {
+      if (state.manualBookingsFocusedMemberId && member.id !== state.manualBookingsFocusedMemberId) {
+        return false;
+      }
+      const draft = state.manualBookingDrafts[member.id] || buildManualBookingDraft(member);
+      const outcome = computeManualBookingOutcome(member, draft);
+
+      if (state.manualBookingsFilter === 'OPEN' && draft.booked) return false;
+      if (state.manualBookingsFilter === 'BOOKED' && !draft.booked) return false;
+      if (state.manualBookingsFilter === 'CHANGED' && !outcome.changed) return false;
+
+      if (state.manualBookingsSearch) {
+        const q = state.manualBookingsSearch;
+        const hay = [
+          member.firstName,
+          member.lastName,
+          member.childName,
+          member.mandateRef,
+          member.iban,
+          member.email
+        ].filter(Boolean).join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      el.manualBookingsList.innerHTML = '<div class="p-6 text-center text-slate-500">Keine passenden Mitglieder gefunden.</div>';
+      return;
+    }
+
+    filtered.forEach(member => {
+      const draft = state.manualBookingDrafts[member.id] || buildManualBookingDraft(member);
+      const outcome = computeManualBookingOutcome(member, draft);
+      const feeNum = parseFloat(member.fee || 24);
+      const startYM = normalizeYearMonth(draft.startYM) || draft.origStartYM || getMemberStartMonth(member);
+      const coveredUntilYM = addMonthsYM(addMonthsYM(startYM, 12), -1);
+
+      let badgeHtml = '';
+      if (outcome.changed) {
+        if (outcome.actionType === 'marked_unpaid') {
+          badgeHtml = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">✏️ Wird zurückgesetzt</span>';
+        } else {
+          badgeHtml = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">✏️ Geändert</span>';
+        }
+      } else if (draft.booked) {
+        badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900">✅ Bezahlt bis ${formatYMShort(coveredUntilYM)}</span>`;
+      } else {
+        badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-900">⏳ Offen (${formatYMShort(getMemberNextDueMonth(member))})</span>`;
+      }
+
+      const previewLine = draft.booked
+        ? `Zeitraum: <strong>${formatPeriodAscii(startYM)}</strong> · Nächster Einzug: <strong>${formatYMShort(addMonthsYM(startYM, 12))}</strong>`
+        : (outcome.changed
+            ? `Wird zurückgesetzt auf Nächster Einzug: <strong>${formatYMShort(outcome.nextDueMonth)}</strong>`
+            : `Noch nicht als eingezogen markiert (Nächster Einzug: ${formatYMShort(getMemberNextDueMonth(member))})`);
+
+      const row = document.createElement('div');
+      row.className = `p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${outcome.changed ? 'bg-amber-50/50' : 'hover:bg-slate-50'}`;
+      row.innerHTML = `
+        <label class="flex items-start gap-3 cursor-pointer select-none flex-1 min-w-0">
+          <input type="checkbox" class="mb-booked-checkbox mt-0.5 rounded border-slate-300 text-[#1B4D3E]" data-id="${member.id}" ${draft.booked ? 'checked' : ''} />
+          <div class="min-w-0 space-y-0.5">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-bold text-slate-900">${escapeHtml(member.lastName)}, ${escapeHtml(member.firstName)}</span>
+              <span class="font-extrabold text-[#1B4D3E]">${formatCurrency(feeNum)}</span>
+              ${badgeHtml}
+            </div>
+            <div class="text-[10px] text-slate-500 font-mono truncate">
+              Mandat: ${escapeHtml(member.mandateRef || member.id)} · ${escapeHtml(maskIban(member.iban))}
+            </div>
+            <div class="text-[11px] text-slate-600">${previewLine}</div>
+          </div>
+        </label>
+        <div class="flex items-center gap-2 shrink-0 pl-6 sm:pl-0">
+          <label class="text-[10px] text-slate-500 font-semibold whitespace-nowrap">Startmonat:</label>
+          <input type="month" class="mb-start-month-input px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white disabled:opacity-40" data-id="${member.id}" value="${escapeHtml(startYM)}" ${draft.booked ? '' : 'disabled'} />
+        </div>
+      `;
+
+      const cb = row.querySelector('.mb-booked-checkbox');
+      if (cb) {
+        cb.addEventListener('change', (e) => {
+          const d = state.manualBookingDrafts[member.id] || buildManualBookingDraft(member);
+          d.booked = Boolean(e.target.checked);
+          state.manualBookingDrafts[member.id] = d;
+          renderManualBookingsList();
+        });
+      }
+
+      const monthInput = row.querySelector('.mb-start-month-input');
+      if (monthInput) {
+        monthInput.addEventListener('change', (e) => {
+          const val = normalizeYearMonth(e.target.value);
+          if (!val) return;
+          const d = state.manualBookingDrafts[member.id] || buildManualBookingDraft(member);
+          d.startYM = val;
+          state.manualBookingDrafts[member.id] = d;
+          renderManualBookingsList();
+        });
+      }
+
+      el.manualBookingsList.appendChild(row);
+    });
+  }
+
+  async function handleSaveManualBookings() {
+    const todayStr = new Date().toLocaleDateString('de-DE');
+    const defaultDateIso = el.manualBookingDefaultDate ? el.manualBookingDefaultDate.value : '';
+    const defaultDateDe = formatIsoDateGerman(defaultDateIso);
+    const execYear = (defaultDateIso ? defaultDateIso.slice(0, 4) : '') || CURRENT_YEAR;
+    const archiveCsv = Boolean(el.manualBookingsArchiveCsvCheck && el.manualBookingsArchiveCsvCheck.checked);
+
+    const changedEntries = [];
+    state.members.forEach(m => {
+      if (m.status === 'Gekündigt') return;
+      const draft = state.manualBookingDrafts[m.id];
+      if (!draft) return;
+      const outcome = computeManualBookingOutcome(m, draft);
+      if (!outcome.changed) return;
+
+      let noteAddition = '';
+      if (outcome.actionType === 'marked_paid') {
+        noteAddition = `Manuell bei Bank eingezogen (${outcome.periodLabel}${defaultDateDe ? ', am ' + defaultDateDe : ''}, ohne XML)`;
+      } else if (outcome.actionType === 'adjusted') {
+        noteAddition = `Bankbuchung korrigiert (${outcome.periodLabel}${defaultDateDe ? ', am ' + defaultDateDe : ''}, ohne XML)`;
+      } else if (outcome.actionType === 'marked_unpaid') {
+        noteAddition = `Buchungsstatus zurückgesetzt am ${todayStr}`;
+      }
+
+      changedEntries.push({
+        member: m,
+        outcome,
+        noteAddition
+      });
+    });
+
+    if (changedEntries.length === 0) {
+      showToast('Keine Änderungen zum Speichern vorhanden.', 'info');
+      return;
+    }
+
+    const updates = changedEntries.map(entry => ({
+      rowNumber: entry.member.rowNumber,
+      mandateRef: entry.member.mandateRef || entry.member.id,
+      email: entry.member.email || '',
+      lastName: entry.member.lastName || '',
+      firstName: entry.member.firstName || '',
+      fee: parseFloat(entry.member.fee || 24).toFixed(2),
+      paidYears: entry.outcome.paidYears.join(', '),
+      nextDueMonth: entry.outcome.nextDueMonth,
+      actionType: entry.outcome.actionType,
+      periodLabel: entry.outcome.periodLabel,
+      noteAddition: entry.noteAddition
+    }));
+
+    const totalSum = changedEntries
+      .reduce((sum, entry) => sum + (entry.outcome.actionType === 'marked_unpaid' ? 0 : parseFloat(entry.member.fee || 24)), 0)
+      .toFixed(2);
+
+    const csvLines = ['Mandatsreferenz;Nachname;Vorname;Betrag_EUR;Aktion;Zeitraum;Naechster_Einzug;Buchungsdatum_Bank;Hinweis'];
+    updates.forEach(u => {
+      csvLines.push(`${u.mandateRef};${u.lastName};${u.firstName};${u.fee};${u.actionType};${u.periodLabel || '–'};${u.nextDueMonth};${defaultDateIso || '–'};${u.noteAddition}`);
+    });
+
+    const origBtnHtml = el.saveManualBookingsBtn ? el.saveManualBookingsBtn.innerHTML : '';
+    if (el.saveManualBookingsBtn) {
+      el.saveManualBookingsBtn.disabled = true;
+      el.saveManualBookingsBtn.innerHTML = '<span>⏳ Speichere Bankbuchungen...</span>';
+    }
+
+    try {
+      if (!state.isDemoMode) {
+        try {
+          await callBackendApi({
+            action: 'saveManualBankBookings',
+            updates: updates,
+            archiveCsv: archiveCsv,
+            executionYear: execYear,
+            csvSummary: csvLines.join('\r\n'),
+            memberCount: updates.length,
+            totalSum: totalSum
+          });
+        } catch (batchErr) {
+          // Graceful fallback if Code.gs has not yet been redeployed with saveManualBankBookings
+          if (String(batchErr && batchErr.message || '').includes('Unbekannte Aktion')) {
+            for (let i = 0; i < changedEntries.length; i++) {
+              const entry = changedEntries[i];
+              const m = entry.member;
+              await callBackendApi({
+                action: 'updateOrCancelMember',
+                rowNumber: m.rowNumber,
+                originalEmail: m.email || '',
+                originalMandateRef: m.mandateRef || '',
+                email: m.email || '',
+                mandateRef: m.mandateRef || m.id,
+                paidYears: entry.outcome.paidYears.join(', '),
+                nextDueMonth: entry.outcome.nextDueMonth,
+                noteAddition: entry.noteAddition,
+                isCancellation: false
+              });
+            }
+          } else {
+            throw batchErr;
+          }
+        }
+      }
+
+      changedEntries.forEach(entry => {
+        const m = entry.member;
+        m.paidYears = [...entry.outcome.paidYears];
+        m.nextDueMonth = entry.outcome.nextDueMonth;
+        if (entry.noteAddition && !String(m.notes || '').includes(entry.noteAddition)) {
+          m.notes = m.notes ? `${m.notes} · ${entry.noteAddition}` : entry.noteAddition;
+        }
+      });
+
+      saveDemoState();
+      renderAll();
+      closeManualBookingsModal();
+      showToast(`${changedEntries.length} manuelle Bankbuchung${changedEntries.length === 1 ? '' : 'en'} gespeichert & abgeglichen!`, 'success');
+    } catch (err) {
+      alert('Fehler beim Speichern der manuellen Bankbuchungen: ' + err.message);
+    } finally {
+      if (el.saveManualBookingsBtn) {
+        el.saveManualBookingsBtn.disabled = false;
+        el.saveManualBookingsBtn.innerHTML = origBtnHtml;
+      }
     }
   }
 
@@ -3262,6 +3716,36 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
       el.downloadSepaXmlBtn.addEventListener('click', handleDownloadAndArchiveSepaXml);
     }
 
+    // Manual Bank Bookings Modal
+    if (el.openManualBookingsModalBtn) el.openManualBookingsModalBtn.addEventListener('click', () => openManualBookingsModal(null));
+    if (el.closeManualBookingsModalBtn) el.closeManualBookingsModalBtn.addEventListener('click', closeManualBookingsModal);
+    if (el.cancelManualBookingsModalBtn) el.cancelManualBookingsModalBtn.addEventListener('click', closeManualBookingsModal);
+    if (el.manualBookingsSearchInput) {
+      el.manualBookingsSearchInput.addEventListener('input', (e) => {
+        state.manualBookingsSearch = e.target.value.toLowerCase().trim();
+        renderManualBookingsList();
+      });
+    }
+    if (el.manualBookingsShowAllBtn) {
+      el.manualBookingsShowAllBtn.addEventListener('click', () => {
+        state.manualBookingsFocusedMemberId = null;
+        el.manualBookingsShowAllBtn.classList.add('hidden');
+        renderManualBookingsList();
+      });
+    }
+    if (el.manualBookingsFilterGroup) {
+      el.manualBookingsFilterGroup.querySelectorAll('.mb-filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.manualBookingsFilter = btn.getAttribute('data-mb-filter') || 'ALL';
+          updateManualBookingsFilterUi();
+          renderManualBookingsList();
+        });
+      });
+    }
+    if (el.saveManualBookingsBtn) {
+      el.saveManualBookingsBtn.addEventListener('click', handleSaveManualBookings);
+    }
+
     // Manage Member Modal
     if (el.closeManageMemberModalBtn) el.closeManageMemberModalBtn.addEventListener('click', closeManageMemberModal);
     if (el.cancelManageMemberBtn) el.cancelManageMemberBtn.addEventListener('click', closeManageMemberModal);
@@ -3300,6 +3784,43 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     }
     if (el.openScheduleUpdateEmailFromManageBtn) {
       el.openScheduleUpdateEmailFromManageBtn.addEventListener('click', () => openCorrectionFromManage('schedule_update'));
+    }
+    if (el.quickMarkPaidInManageBtn) {
+      el.quickMarkPaidInManageBtn.addEventListener('click', () => {
+        const m = state.selectedMemberForManage;
+        if (!m) return;
+        const baseYM = (el.editNextDueMonth && normalizeYearMonth(el.editNextDueMonth.value)) || getMemberNextDueMonth(m);
+        const periodLabel = formatPeriodAscii(baseYM);
+        const nextDue = addMonthsYM(baseYM, 12);
+        const existingPaid = (el.editPaidYears && el.editPaidYears.value.trim())
+          ? el.editPaidYears.value.split(',').map(s => s.trim()).filter(Boolean)
+          : [];
+        if (!existingPaid.includes(periodLabel)) existingPaid.push(periodLabel);
+        if (el.editPaidYears) el.editPaidYears.value = existingPaid.join(', ');
+        if (el.editNextDueMonth) el.editNextDueMonth.value = nextDue;
+        if (el.editNotes) {
+          const noteAdd = `Manuell bei Bank eingezogen (${periodLabel}, ohne XML)`;
+          const cur = el.editNotes.value.trim();
+          if (!cur.includes(noteAdd)) {
+            el.editNotes.value = cur ? `${cur} · ${noteAdd}` : noteAdd;
+          }
+        }
+        showToast(`Zeitraum ${periodLabel} vorbereitet – bitte „💾 Änderungen speichern“ klicken.`, 'info');
+      });
+    }
+    if (el.quickUndoPaidInManageBtn) {
+      el.quickUndoPaidInManageBtn.addEventListener('click', () => {
+        const m = state.selectedMemberForManage;
+        if (!m) return;
+        const existingPaid = (el.editPaidYears && el.editPaidYears.value.trim())
+          ? el.editPaidYears.value.split(',').map(s => s.trim()).filter(Boolean)
+          : [];
+        if (existingPaid.length > 0) existingPaid.pop();
+        const resetYM = deriveNextDueMonth(m.entryDate, existingPaid, '');
+        if (el.editPaidYears) el.editPaidYears.value = existingPaid.join(', ');
+        if (el.editNextDueMonth) el.editNextDueMonth.value = resetYM;
+        showToast(`Letzte Buchung zurückgesetzt (Nächster Einzug: ${formatYMShort(resetYM)}) – bitte „💾 Änderungen speichern“ klicken.`, 'info');
+      });
     }
 
     // Folders & Maintainer Modal

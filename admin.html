@@ -388,7 +388,11 @@
           </div>
         </div>
 
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button type="button" id="openManualBookingsModalBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs font-bold shadow-2xs transition-colors">
+            <span>💳</span>
+            <span>Manuelle Bankbuchungen</span>
+          </button>
           <button id="openSepaModalBtn" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1B4D3E] hover:bg-[#003629] text-white text-xs font-bold shadow-sm transition-colors">
             <span>🏦</span>
             <span>3. SEPA-Lastschrift (XML) für Skatbank erstellen</span>
@@ -672,6 +676,84 @@
   </div>
 
   <!-- ========================================================================= -->
+  <!-- MODAL 2b: MANUELLE BANKBUCHUNGEN ABGLEICHEN (OHNE SEPA-XML)               -->
+  <!-- ========================================================================= -->
+  <div id="manualBookingsModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-3xl w-full border border-slate-200 shadow-2xl overflow-hidden">
+      <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 id="manualBookingsModalTitle" class="text-sm font-bold text-slate-900">💳 Manuelle Bankbuchungen abgleichen (ohne SEPA-XML)</h3>
+          <p id="manualBookingsModalSubtitle" class="text-xs text-slate-500">Markieren oder korrigieren Sie flexibel, welche Mitglieder bereits manuell bei der Skatbank abgebucht wurden</p>
+        </div>
+        <button id="closeManualBookingsModalBtn" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg">✕</button>
+      </div>
+
+      <div class="px-6 py-3 bg-amber-50 border-b border-amber-200 text-xs text-amber-950 flex items-start gap-2.5">
+        <span class="font-bold">ℹ️</span>
+        <div>
+          <strong>Flexibler Bank-Abgleich:</strong> Haken Sie Mitglieder an, deren Beitrag bereits manuell bei der Skatbank eingezogen wurde (ohne XML) — das System trägt den 12-Monats-Zeitraum ein, setzt <em>Nächster Einzug</em> um +12 Monate weiter und schützt vor Doppel-Einzug. Wenn Sie ein Häkchen entfernen (z. B. bei Rücklastschrift oder Korrektur), wird der Status wieder auf offen/fällig zurückgesetzt.
+        </div>
+      </div>
+
+      <div class="p-6 space-y-4 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+          <div>
+            <label for="manualBookingsSearchInput" class="text-slate-500 block font-semibold mb-1">Mitglied suchen:</label>
+            <input type="text" id="manualBookingsSearchInput" placeholder="Mitglied, Kind, Mandat suchen..." class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white" />
+            <button type="button" id="manualBookingsShowAllBtn" class="hidden mt-1.5 text-[11px] font-bold text-[#1B4D3E] hover:underline">
+              Alle Mitglieder anzeigen ↗
+            </button>
+          </div>
+          <div>
+            <label for="manualBookingDefaultDate" class="text-slate-500 block font-semibold mb-1">Buchungsdatum Skatbank (optional für Notiz):</label>
+            <input type="date" id="manualBookingDefaultDate" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-semibold" />
+          </div>
+          <div>
+            <span class="text-slate-500 block font-semibold mb-1">Ausgewählte Korrekturen:</span>
+            <span id="manualBookingsSummaryText" class="font-extrabold text-slate-900 text-sm block mt-1">0 Änderungen</span>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5" id="manualBookingsFilterGroup">
+            <button type="button" data-mb-filter="ALL" class="mb-filter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1B4D3E] text-white transition-colors">
+              Alle
+            </button>
+            <button type="button" data-mb-filter="OPEN" class="mb-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200 transition-colors">
+              ⏳ Offen / Fällig
+            </button>
+            <button type="button" data-mb-filter="BOOKED" class="mb-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200 transition-colors">
+              ✅ Bereits bezahlt
+            </button>
+            <button type="button" data-mb-filter="CHANGED" class="mb-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200 transition-colors">
+              ✏️ Geändert
+            </button>
+          </div>
+          <span class="text-[11px] text-slate-500">Startmonat = Beginn des bezahlten 12-Monats-Zeitraums</span>
+        </div>
+
+        <div class="max-h-80 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100" id="manualBookingsList"></div>
+
+        <div class="flex items-start gap-2 bg-emerald-50/70 p-3 rounded-xl border border-emerald-200 text-xs text-emerald-950">
+          <input type="checkbox" id="manualBookingsArchiveCsvCheck" checked class="mt-0.5 rounded border-emerald-400 text-[#1B4D3E]" />
+          <label for="manualBookingsArchiveCsvCheck">
+            <strong>Abgleich-Protokoll (CSV) zusätzlich im Drive archivieren:</strong> Speichert eine Änderungsliste in <code>03_FINANZEN_&_BUCHHALTUNG/<span class="kpiYearText">2026</span>/02_Einnahmen_und_Spenden/SEPA_Lastschriften/</code> für die Kassenprüfung.
+          </label>
+        </div>
+
+        <div class="pt-3 border-t border-slate-200 flex items-center justify-between gap-3">
+          <button type="button" id="cancelManualBookingsModalBtn" class="text-xs text-slate-600 hover:text-slate-800 px-3 py-2 font-medium">
+            Abbrechen
+          </button>
+          <button type="button" id="saveManualBookingsBtn" disabled class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1B4D3E] hover:bg-[#003629] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-colors">
+            <span>💾 Änderungen speichern & Tabelle aktualisieren</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
   <!-- MODAL 3: MITGLIED BEARBEITEN / KÜNDIGUNG (EINSCHULUNG / BANKWECHSEL)      -->
   <!-- ========================================================================= -->
   <div id="manageMemberModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -737,6 +819,14 @@
         <div>
           <label class="block font-bold text-slate-700 mb-1">Eingezogene Zeiträume / Jahre:</label>
           <input type="text" id="editPaidYears" placeholder="z. B. 12/2026-11/2027" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          <div id="manageManualBookingQuickBtns" class="flex flex-wrap items-center gap-2 mt-1.5">
+            <button type="button" id="quickMarkPaidInManageBtn" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-[11px] font-bold transition-colors">
+              ✅ +12 Mon. als manuell gebucht
+            </button>
+            <button type="button" id="quickUndoPaidInManageBtn" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-[11px] font-semibold transition-colors">
+              ↩️ Letzte Buchung zurücksetzen
+            </button>
+          </div>
         </div>
 
         <div>

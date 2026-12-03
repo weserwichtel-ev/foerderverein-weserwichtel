@@ -9,7 +9,8 @@ Dieses Handbuch beschreibt die Einrichtung und Fernwartung des gesamten Systems,
 1. **Eltern-Anmeldung (`index.html`):**
    - Eltern füllen den Antrag aus und unterschreiben digital.
    - Das im Browser erzeugte, unterschriebene PDF wird **sofort automatisch im Hintergrund** an `Code.gs` übertragen und als `JJJJ-MM-TT_Nachname_Vorname_Mitgliedsantrag.pdf` im fest verdrahteten Google-Drive-Ordner `02_MITGLIEDERVERWALTUNG/Eingegangene_Mitgliedsantraege_PDFs/` gespeichert!
-   - Selbst wenn Eltern vergessen, zusätzlich auf „E-Mail senden“ zu klicken, liegt das unterschriebene SEPA-Mandat bereits fertig benannt im Google Drive.
+   - `Code.gs` sendet gleichzeitig automatisch eine sofortige Benachrichtigungs-E-Mail (`🆕 [NEUER ONLINE-ANTRAG]`) mit Antrags-Zusammenfassung, PDF-Anhang, Drive-PDF-Link und Link zum Vorstands-Portal an `foerdervereinweserwichtel@gmail.com`.
+   - Selbst wenn Eltern vergessen, zusätzlich auf „E-Mail senden“ zu klicken, liegt das unterschriebene SEPA-Mandat bereits fertig benannt im Google Drive und der Vorstand wird per E-Mail informiert.
 2. **Schatzmeister-Portal (`admin.html`):**
    - Thomas öffnet den Link (`foerderverein-weserwichtel.de/admin.html` bzw. `vorstand.foerderverein-weserwichtel.de`).
    - Er meldet sich mit dem **Vorstands-Passwort** an (oder klickt auf *„6-stelligen Einmal-PIN an Vereins-E-Mail senden“*, falls er das Passwort vergessen hat).

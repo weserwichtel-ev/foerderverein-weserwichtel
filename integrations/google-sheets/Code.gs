@@ -48,6 +48,21 @@ const SHEET_HEADERS = [
 const VEREIN_GMAIL = 'foerdervereinweserwichtel@gmail.com';
 const CUSTOM_DOMAIN_EMAIL = 'info@foerderverein-weserwichtel.de';
 const DEFAULT_INITIAL_PASS = 'Weserwichtel2026!';
+const ADMIN_PORTAL_URL = 'https://foerderverein-weserwichtel.de/admin.html';
+
+/**
+ * Liefert die Empfänger-Adresse für interne Benachrichtigungen bei neuen Online-Anträgen.
+ * Standardmäßig foerdervereinweserwichtel@gmail.com (optional überschreibbar über ScriptProperty NOTIFICATION_EMAIL).
+ */
+function getNotificationRecipientEmail() {
+  try {
+    const custom = PropertiesService.getScriptProperties().getProperty('NOTIFICATION_EMAIL');
+    if (custom && String(custom).includes('@')) {
+      return String(custom).trim();
+    }
+  } catch (e) {}
+  return VEREIN_GMAIL;
+}
 
 /**
  * Liefert die aktuell aktive Antwort-Adresse (Reply-To).
@@ -79,6 +94,10 @@ function sendVereinEmail(options) {
     replyTo: options.replyTo || getActiveReplyToEmail()
   };
 
+  if (options.htmlBody) mailOptions.htmlBody = options.htmlBody;
+  if (Array.isArray(options.attachments) && options.attachments.length > 0) {
+    mailOptions.attachments = options.attachments;
+  }
   if (options.bcc) mailOptions.bcc = options.bcc;
   if (options.cc) mailOptions.cc = options.cc;
 
@@ -179,6 +198,8 @@ function doPost(e) {
         return handleSendCancellationNotification(data);
       case 'archiveSepaBatch':
         return handleArchiveSepaBatch(data);
+      case 'saveManualBankBookings':
+        return handleSaveManualBankBookings(data);
       case 'updateMemberStatus':
       case 'updateOrCancelMember':
         return handleUpdateOrCancelMember(data);
@@ -687,10 +708,16 @@ function handleNewRegistration(data) {
 
   const firstName = String(data.firstName || '').trim();
   const lastName = String(data.lastName || '').trim();
+  const applicantEmail = String(data.email || '').trim();
+  const phone = String(data.phone || '').trim();
   const addressExtra = String(data.addressExtra || '').trim();
   const addressStr = ((String(data.street || '') + ' ' + String(data.houseNumber || '')).trim() + (addressExtra ? ' (' + addressExtra + ')' : '')).trim();
   const cityStr = (String(data.zip || '') + ' ' + String(data.city || '')).trim();
+  const childName = String(data.childName || '').trim();
+  const childGroup = String(data.childGroup || '').trim();
   const fee = data.contributionAmount ? parseFloat(data.contributionAmount).toFixed(2) : '24.00';
+  const iban = String(data.iban || '').trim();
+  const bankName = String(data.bankName || '').trim();
   const mandateRef = String(data.mandateRef || ('WW-' + now.getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000))).trim();
 
   const optNewsletter = Boolean(data.newsletter);
@@ -705,17 +732,22 @@ function handleNewRegistration(data) {
 
   let pdfStatusText = 'Wartet auf E-Mail';
   let savedPdfName = '';
+  let savedPdfUrl = '';
+  let savedPdfBlob = null;
 
   // Falls das unterschriebene PDF direkt vom Formular mitgesendet wurde -> Sofort im Drive-Tresor speichern!
   if (data.pdfBase64 && String(data.pdfBase64).length > 100) {
     try {
-      const folders = ensureVereinFolderStructure(now.getFullYear());
       const lockedFileName = buildLockedPdfFilename(dateIso, lastName, firstName, 'Mitgliedsantrag');
       const decoded = Utilities.base64Decode(data.pdfBase64);
       const blob = Utilities.newBlob(decoded, 'application/pdf', lockedFileName);
-      folders.antragsPdfs.createFile(blob);
+      savedPdfBlob = blob;
+
+      const folders = ensureVereinFolderStructure(now.getFullYear());
+      const savedPdfFile = folders.antragsPdfs.createFile(blob);
       pdfStatusText = 'Geprüft & Archiviert';
       savedPdfName = lockedFileName;
+      savedPdfUrl = savedPdfFile.getUrl();
     } catch (pdfErr) {
       appendSystemLog('PDF_AUTOFILE_WARN', 'Konnte PDF bei Registrierung nicht direkt speichern: ' + pdfErr, lastName);
     }
@@ -726,18 +758,18 @@ function handleNewRegistration(data) {
     'Neu eingegangen',                                    // B (2): Status
     lastName,                                             // C (3): Nachname
     firstName,                                            // D (4): Vorname
-    String(data.email || '').trim(),                      // E (5): E-Mail
-    String(data.phone || '').trim(),                      // F (6): Telefon
+    applicantEmail,                                       // E (5): E-Mail
+    phone,                                                // F (6): Telefon
     addressStr,                                           // G (7): Straße & Hausnr.
     cityStr,                                              // H (8): PLZ & Ort
     String(data.birthDate || '').trim(),                  // I (9): Geburtsdatum
-    String(data.childName || '').trim(),                  // J (10): Name des Kindes
-    String(data.childGroup || '').trim(),                 // K (11): Kita-Gruppe
+    childName,                                            // J (10): Name des Kindes
+    childGroup,                                           // K (11): Kita-Gruppe
     fee,                                                  // L (12): Jahresbeitrag (€)
     String(data.accountHolder || (firstName + ' ' + lastName)).trim(), // M (13): Kontoinhaber
-    String(data.iban || '').trim(),                       // N (14): IBAN
+    iban,                                                 // N (14): IBAN
     String(data.bic || '').trim(),                        // O (15): BIC
-    String(data.bankName || '').trim(),                   // P (16): Kreditinstitut
+    bankName,                                             // P (16): Kreditinstitut
     pdfStatusText,                                        // Q (17): PDF-Status
     [savedPdfName ? ('Auto-Archiv: ' + savedPdfName) : '', optFlags.join(' | ')].filter(Boolean).join(' · '), // R (18): Notizen
     mandateRef,                                           // S (19): Mandatsreferenz
@@ -754,14 +786,199 @@ function handleNewRegistration(data) {
   writePlainTextCell_(sheet, insertedRow, 24, nextDueMonth);
   appendSystemLog('NEW_REGISTRATION', 'Neuer Mitgliedsantrag: ' + firstName + ' ' + lastName + ' (' + mandateRef + ')', savedPdfName || 'Ohne Direkt-PDF');
 
+  const notifyResult = sendNewApplicationNotification_({
+    timestampStr: timestampStr,
+    firstName: firstName,
+    lastName: lastName,
+    email: applicantEmail,
+    phone: phone,
+    addressStr: addressStr,
+    cityStr: cityStr,
+    childName: childName,
+    childGroup: childGroup,
+    fee: fee,
+    nextDueMonth: nextDueMonth,
+    mandateRef: mandateRef,
+    iban: iban,
+    bankName: bankName,
+    optNewsletter: optNewsletter,
+    optVolunteer: optVolunteer,
+    optEmailComms: optEmailComms,
+    pdfAutoFiled: Boolean(savedPdfName),
+    savedPdfName: savedPdfName,
+    savedPdfUrl: savedPdfUrl,
+    pdfBlob: savedPdfBlob,
+    rowNumber: insertedRow
+  });
+
   return jsonResponse({
     result: 'success',
     row: insertedRow,
     mandateRef: mandateRef,
     nextDueMonth: nextDueMonth,
     pdfAutoFiled: Boolean(savedPdfName),
+    notificationEmailSent: notifyResult.sent,
     message: 'Mitgliedsantrag erfolgreich gespeichert.'
   });
+}
+
+function maskIbanForEmail_(iban) {
+  const clean = String(iban || '').replace(/\s+/g, '').toUpperCase();
+  if (!clean) return '–';
+  if (clean.length < 8) return 'Hinterlegt';
+  const middleLen = clean.length - 8;
+  const maskedMiddle = '•'.repeat(middleLen).replace(/(.{4})/g, '$1 ').trim();
+  return `${clean.slice(0, 4)} ${maskedMiddle} ${clean.slice(-4)}`.replace(/\s+/g, ' ').trim();
+}
+
+function escapeHtml_(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatYearMonthGerman_(ym) {
+  const m = String(ym || '').trim().match(/^(\d{4})-(\d{2})$/);
+  if (m) return `${m[2]}/${m[1]}`;
+  return String(ym || '–');
+}
+
+/**
+ * Sendet bei jedem neuen Online-Antrag sofort eine Benachrichtigungs-E-Mail an die Vereins-Adresse.
+ * Bricht niemals den Registrierungs-Flow ab, selbst wenn der Mailversand fehlschlägt.
+ */
+function sendNewApplicationNotification_(info) {
+  const recipient = getNotificationRecipientEmail();
+  const fullName = ((info.firstName || '') + ' ' + (info.lastName || '')).trim() || 'Unbekannt';
+  const feeFormatted = `${String(info.fee || '24.00').replace('.', ',')} €`;
+  const nextDueFormatted = formatYearMonthGerman_(info.nextDueMonth);
+  const maskedIban = maskIbanForEmail_(info.iban);
+  const replyToAddr = (info.email && String(info.email).includes('@'))
+    ? String(info.email).trim()
+    : getActiveReplyToEmail();
+
+  let sheetUrl = '';
+  try {
+    sheetUrl = SpreadsheetApp.getActiveSpreadsheet().getUrl();
+  } catch (e) {}
+
+  const childDisplay = info.childName
+    ? `${info.childName}${info.childGroup ? ' (' + info.childGroup + ')' : ''}`
+    : (info.childGroup || '–');
+  const fullAddress = [info.addressStr, info.cityStr].filter(Boolean).join(', ') || '–';
+  const consentsText =
+    `Mailverteiler: ${info.optNewsletter ? 'Ja' : 'Nein'} | ` +
+    `Aktionen-Mithilfe: ${info.optVolunteer ? 'Ja' : 'Nein'} | ` +
+    `E-Mail-Mitteilungen: ${info.optEmailComms ? 'Ja' : 'Nein'}`;
+
+  const pdfStatusLine = info.pdfAutoFiled
+    ? `✅ Automatisch im Google Drive archiviert (${info.savedPdfName || 'PDF'})`
+    : '⚠️ Kein Direkt-PDF erhalten (Bitte E-Mail-Postfach prüfen oder Postfach-Scanner nutzen)';
+
+  const subjectPrefix = info.isTest ? '[TEST] ' : '';
+  const subject = `${subjectPrefix}🆕 [NEUER ONLINE-ANTRAG] ${fullName} (${info.mandateRef || '–'})`;
+
+  const body =
+    `${info.isTest ? '*** TEST-BENACHRICHTIGUNG (KEIN ECHTER ANTRAG) ***\n\n' : ''}` +
+    `Hallo Vorstand / Schatzmeister,\n\n` +
+    `über das Online-Formular ist soeben ein neuer Mitgliedsantrag eingegangen:\n\n` +
+    `----------------------------------------------------------------------\n` +
+    `ZUSAMMENFASSUNG DES ONLINE-ANTRAGS\n` +
+    `----------------------------------------------------------------------\n` +
+    `Eingangsdatum:     ${info.timestampStr || '–'}\n` +
+    `Mitglied:          ${fullName}\n` +
+    `E-Mail:            ${info.email || '–'}\n` +
+    `Telefon:           ${info.phone || '–'}\n` +
+    `Anschrift:         ${fullAddress}\n` +
+    `Kind / Gruppe:     ${childDisplay}\n` +
+    `Jahresbeitrag:     ${feeFormatted}\n` +
+    `Nächster Einzug:   ${nextDueFormatted}\n` +
+    `Mandatsreferenz:   ${info.mandateRef || '–'}\n` +
+    `Bank / IBAN:       ${info.bankName || '–'} (${maskedIban})\n` +
+    `Einwilligungen:    ${consentsText}\n` +
+    `PDF-Archiv:        ${pdfStatusLine}\n` +
+    (info.savedPdfUrl ? `PDF-Drive-Link:    ${info.savedPdfUrl}\n` : '') +
+    `----------------------------------------------------------------------\n\n` +
+    `SCHNELLZUGRIFF:\n` +
+    `• Vorstands-Portal: ${ADMIN_PORTAL_URL}\n` +
+    (sheetUrl ? `• Google-Tabelle:   ${sheetUrl}\n` : '') +
+    `\nHinweis: Antworten auf diese E-Mail gehen direkt an ${replyToAddr}.\n\n` +
+    `Viele Grüße\nDas automatische Verwaltungssystem\nFörderverein der Kita Weserwichtel e.V.`;
+
+  const htmlBody =
+    `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; color: #1F2937; max-width: 640px; margin: 0 auto; background: #ffffff; border: 1px solid #E6E1D5; border-radius: 12px; overflow: hidden;">` +
+      `<div style="background: #1B4D3E; color: #ffffff; padding: 20px 24px;">` +
+        (info.isTest ? `<div style="display: inline-block; background: #FEF3C7; color: #92400E; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; margin-bottom: 8px;">TEST-BENACHRICHTIGUNG</div><br/>` : '') +
+        `<div style="font-size: 12px; opacity: 0.9; text-transform: uppercase; letter-spacing: 0.05em;">Förderverein der Kita Weserwichtel e.V.</div>` +
+        `<h2 style="margin: 4px 0 0 0; font-size: 20px; font-weight: 700;">🆕 Neuer Online-Mitgliedsantrag</h2>` +
+      `</div>` +
+      `<div style="padding: 24px;">` +
+        `<p style="margin: 0 0 16px 0; font-size: 14px; line-height: 1.5;">Hallo Vorstand &amp; Schatzmeister,<br/>über das Online-Formular ist soeben ein neuer Mitgliedsantrag von <strong>${escapeHtml_(fullName)}</strong> eingegangen.</p>` +
+        `<table style="width: 100%; border-collapse: collapse; background: #F7F4EC; border: 1px solid #E6E1D5; border-radius: 8px; font-size: 13px;">` +
+          `<tr><td style="padding: 8px 12px; color: #57605b; width: 38%;">Eingangsdatum</td><td style="padding: 8px 12px; font-weight: 600;">${escapeHtml_(info.timestampStr || '–')}</td></tr>` +
+          `<tr><td style="padding: 8px 12px; color: #57605b; border-top: 1px solid #E6E1D5;">Mitglied</td><td style="padding: 8px 12px; font-weight: 700; border-top: 1px solid #E6E1D5;">${escapeHtml_(fullName)}</td></tr>` +
+          `<tr><td style="padding: 8px 12px; color: #57605b; border-top: 1px solid #E6E1D5;">E-Mail</td><td style="padding: 8px 12px; border-top: 1px solid #E6E1D5;"><a href="mailto:${escapeHtml_(info.email || '')}" style="color: #1B4D3E;">${escapeHtml_(info.email || '–')}</a></td></tr>` +
+          `<tr><td style="padding: 8px 12px; color: #57605b; border-top: 1px solid #E6E1D5;">Telefon</td><td style="padding: 8px 12px; border-top: 1px solid #E6E1D5;">${escapeHtml_(info.phone || '–')}</td></tr>` +
+          `<tr><td style="padding: 8px 12px; color: #57605b; border-top: 1px solid #E6E1D5;">Anschrift</td><td style="padding: 8px 12px; border-top: 1px solid #E6E1D5;">${escapeHtml_(fullAddress)}</td></tr>` +
+          `<tr><td style="padding: 8px 12px; color: #57605b; border-top: 1px solid #E6E1D5;">Kind / Gruppe</td><td style="padding: 8px 12px; border-top: 1px solid #E6E1D5;">${escapeHtml_(childDisplay)}</td></tr>` +
+          `<tr><td style="padding: 8px 12px; color: #57605b; border-top: 1px solid #E6E1D5;">Jahresbeitrag</td><td style="padding: 8px 12px; font-weight: 700; border-top: 1px solid #E6E1D5;">${escapeHtml_(feeFormatted)}</td></tr>` +
+          `<tr><td style="padding: 8px 12px; color: #57605b; border-top: 1px solid #E6E1D5;">Nächster Einzug</td><td style="padding: 8px 12px; border-top: 1px solid #E6E1D5;">${escapeHtml_(nextDueFormatted)}</td></tr>` +
+          `<tr><td style="padding: 8px 12px; color: #57605b; border-top: 1px solid #E6E1D5;">Mandatsreferenz</td><td style="padding: 8px 12px; font-family: monospace; font-weight: 700; color: #1B4D3E; border-top: 1px solid #E6E1D5;">${escapeHtml_(info.mandateRef || '–')}</td></tr>` +
+          `<tr><td style="padding: 8px 12px; color: #57605b; border-top: 1px solid #E6E1D5;">Bank / IBAN</td><td style="padding: 8px 12px; border-top: 1px solid #E6E1D5;">${escapeHtml_(info.bankName || '–')} (${escapeHtml_(maskedIban)})</td></tr>` +
+          `<tr><td style="padding: 8px 12px; color: #57605b; border-top: 1px solid #E6E1D5;">Einwilligungen</td><td style="padding: 8px 12px; border-top: 1px solid #E6E1D5;">${escapeHtml_(consentsText)}</td></tr>` +
+          `<tr><td style="padding: 8px 12px; color: #57605b; border-top: 1px solid #E6E1D5;">PDF-Archiv</td><td style="padding: 8px 12px; border-top: 1px solid #E6E1D5;">${escapeHtml_(pdfStatusLine)}</td></tr>` +
+        `</table>` +
+        `<div style="margin-top: 20px;">` +
+          `<a href="${ADMIN_PORTAL_URL}" style="display: inline-block; background: #1B4D3E; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 13px; padding: 10px 16px; border-radius: 8px; margin-right: 8px; margin-bottom: 8px;">Vorstands-Portal öffnen</a>` +
+          (info.savedPdfUrl ? `<a href="${escapeHtml_(info.savedPdfUrl)}" style="display: inline-block; background: #F7F4EC; color: #1B4D3E; border: 1px solid #D4CEBE; text-decoration: none; font-weight: 600; font-size: 13px; padding: 10px 16px; border-radius: 8px; margin-right: 8px; margin-bottom: 8px;">PDF im Drive öffnen</a>` : '') +
+          (sheetUrl ? `<a href="${escapeHtml_(sheetUrl)}" style="display: inline-block; background: #F7F4EC; color: #1F2937; border: 1px solid #D4CEBE; text-decoration: none; font-weight: 600; font-size: 13px; padding: 10px 16px; border-radius: 8px; margin-bottom: 8px;">Google-Tabelle öffnen</a>` : '') +
+        `</div>` +
+        `<p style="margin: 16px 0 0 0; font-size: 12px; color: #707974;">Hinweis: Wenn Sie auf diese E-Mail antworten, geht Ihre Antwort direkt an <strong>${escapeHtml_(replyToAddr)}</strong>.</p>` +
+      `</div>` +
+    `</div>`;
+
+  const emailPayload = {
+    to: recipient,
+    subject: subject,
+    body: body,
+    htmlBody: htmlBody,
+    replyTo: replyToAddr
+  };
+  if (info.pdfBlob) {
+    emailPayload.attachments = [info.pdfBlob];
+  }
+
+  try {
+    sendVereinEmail(emailPayload);
+    appendSystemLog(
+      info.isTest ? 'NEW_REG_NOTIFY_TEST' : 'NEW_REG_NOTIFY_SENT',
+      'Benachrichtigung an ' + recipient + ' gesendet (' + (info.mandateRef || fullName) + ')',
+      info.pdfBlob ? 'Mit PDF-Anhang' : 'Ohne PDF-Anhang'
+    );
+    return { sent: true, recipient: recipient, error: '' };
+  } catch (mailErr) {
+    // Fallback: falls der Versand mit PDF-Anhang scheitert (z. B. Größe), einmal ohne Anhang versuchen
+    if (emailPayload.attachments) {
+      try {
+        delete emailPayload.attachments;
+        sendVereinEmail(emailPayload);
+        appendSystemLog(
+          info.isTest ? 'NEW_REG_NOTIFY_TEST' : 'NEW_REG_NOTIFY_SENT',
+          'Benachrichtigung an ' + recipient + ' ohne Anhang gesendet (' + (info.mandateRef || fullName) + ')',
+          'Fallback nach Anhang-Fehler: ' + mailErr.toString()
+        );
+        return { sent: true, recipient: recipient, error: '' };
+      } catch (fallbackErr) {
+        appendSystemLog('NEW_REG_NOTIFY_WARN', 'Konnte Benachrichtigungs-E-Mail nicht senden: ' + fallbackErr.toString(), info.mandateRef || fullName);
+        return { sent: false, recipient: recipient, error: fallbackErr.toString() };
+      }
+    }
+    appendSystemLog('NEW_REG_NOTIFY_WARN', 'Konnte Benachrichtigungs-E-Mail nicht senden: ' + mailErr.toString(), info.mandateRef || fullName);
+    return { sent: false, recipient: recipient, error: mailErr.toString() };
+  }
 }
 
 /**
@@ -809,6 +1026,13 @@ function handleScanInboxForPdfs() {
 
           // Überspringe, falls bereits im Drive vorhanden
           if (matchPdfForMember(rLastName, rFirstName, rMandateRef, rNotes, existingFiles)) continue;
+
+          // Interne System-Benachrichtigungen nur über exakte Mandatsreferenz zuordnen (verhindert Fehlzuordnung bei gleichem Nachnamen)
+          if (subject.indexOf('[NEUER ONLINE-ANTRAG]') !== -1) {
+            if (!rMandateRef || subject.toLowerCase().indexOf(rMandateRef.toLowerCase()) === -1) {
+              continue;
+            }
+          }
 
           const haystack = normalizeUmlauts((subject + ' ' + from + ' ' + attName).toLowerCase());
           const lNorm = normalizeUmlauts(rLastName.toLowerCase());
@@ -1066,6 +1290,65 @@ function handleArchiveSepaBatch(data) {
     xmlUrl: xmlUrl,
     folderUrl: folders.sepaArchiv.getUrl(),
     message: `SEPA-XML und Einzugsliste wurden automatisch im Google Drive unter 03_FINANZEN_&_BUCHHALTUNG/${year}/ archiviert.`
+  });
+}
+
+/**
+ * ==============================================================================
+ * MANUELLE BANKBUCHUNGEN ABGLEICHEN (OHNE SEPA-XML)
+ * ==============================================================================
+ */
+function handleSaveManualBankBookings(data) {
+  const sheet = ensureMainSheetHeaders();
+  const updates = Array.isArray(data.updates) ? data.updates : [];
+  let updatedCount = 0;
+
+  updates.forEach(item => {
+    const rowNum = findMemberRow(sheet, item.rowNumber, item.email, item.mandateRef);
+    if (rowNum < 2) return;
+
+    if (item.paidYears !== undefined) {
+      const yrs = Array.isArray(item.paidYears) ? item.paidYears.join(', ') : String(item.paidYears || '');
+      sheet.getRange(rowNum, 20).setValue(yrs);
+    }
+
+    if (item.nextDueMonth !== undefined) {
+      const normNext = normalizeYearMonth_(item.nextDueMonth);
+      writePlainTextCell_(sheet, rowNum, 24, normNext);
+    }
+
+    if (item.noteAddition) {
+      const currentNotes = String(sheet.getRange(rowNum, 18).getValue() || '').trim();
+      if (!currentNotes.includes(item.noteAddition)) {
+        sheet.getRange(rowNum, 18).setValue(currentNotes ? `${currentNotes} · ${item.noteAddition}` : item.noteAddition);
+      }
+    }
+
+    updatedCount++;
+  });
+
+  let csvFileName = '';
+  if (data.archiveCsv && data.csvSummary) {
+    const year = String(data.executionYear || new Date().getFullYear()).trim();
+    const folders = ensureVereinFolderStructure(year);
+    const dateIso = Utilities.formatDate(new Date(), 'Europe/Berlin', 'yyyy-MM-dd');
+    const count = parseInt(data.memberCount || updatedCount || 0, 10);
+    const sumStr = String(data.totalSum || '0.00').replace('.', '-');
+    csvFileName = `${dateIso}_Manuelle_Bankbuchungen_Abgleich_${count}Mitglieder_${sumStr}EUR.csv`;
+    folders.sepaArchiv.createFile(csvFileName, data.csvSummary, MimeType.CSV);
+  }
+
+  appendSystemLog(
+    'MANUAL_BANK_BOOKINGS_SYNCED',
+    `${updatedCount} manuelle Bankbuchung(en) abgeglichen`,
+    csvFileName || 'Ohne CSV-Archiv'
+  );
+
+  return jsonResponse({
+    result: 'success',
+    updatedCount: updatedCount,
+    csvFileName: csvFileName,
+    message: `${updatedCount} manuelle Bankbuchung(en) erfolgreich gespeichert.`
   });
 }
 
@@ -1799,7 +2082,50 @@ function onOpen() {
     .addSeparator()
     .addItem('🔑 Vorstands-Passwort festlegen / ändern', 'promptChangeAdminPasswordFromSheet')
     .addItem('📧 Test: 6-stelligen PIN jetzt per E-Mail senden', 'testSendPinDirectly')
+    .addItem('📧 Test: Online-Antrag-Benachrichtigung senden', 'testSendNewApplicationNotification')
     .addToUi();
+}
+
+/**
+ * Test-Funktion: Sendet eine als [TEST] markierte Benachrichtigungs-E-Mail für neue Online-Anträge,
+ * ohne einen Eintrag in der Mitglieder-Tabelle oder im Google Drive anzulegen.
+ */
+function testSendNewApplicationNotification() {
+  const now = new Date();
+  const timestampStr = Utilities.formatDate(now, 'Europe/Berlin', 'dd.MM.yyyy HH:mm:ss');
+  const testResult = sendNewApplicationNotification_({
+    isTest: true,
+    timestampStr: timestampStr,
+    firstName: 'Max',
+    lastName: 'Mustermann',
+    email: getNotificationRecipientEmail(),
+    phone: '030 12345678',
+    addressStr: 'Weserstraße 106',
+    cityStr: '12059 Berlin',
+    childName: 'Mia Mustermann',
+    childGroup: 'Füchse',
+    fee: '24.00',
+    nextDueMonth: computeMembershipStartMonth_(now),
+    mandateRef: 'WW-' + now.getFullYear() + '-9999',
+    iban: 'DE89370400440532013000',
+    bankName: 'Commerzbank',
+    optNewsletter: true,
+    optVolunteer: false,
+    optEmailComms: true,
+    pdfAutoFiled: false,
+    savedPdfName: '',
+    savedPdfUrl: '',
+    pdfBlob: null
+  });
+
+  const msg = testResult.sent
+    ? ('✅ Test-Benachrichtigung erfolgreich an ' + testResult.recipient + ' gesendet!')
+    : ('❌ Test-Benachrichtigung fehlgeschlagen: ' + testResult.error);
+  Logger.log(msg);
+  try {
+    SpreadsheetApp.getUi().alert(msg);
+  } catch (e) {}
+  return testResult;
 }
 
 /**
