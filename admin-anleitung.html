@@ -231,8 +231,8 @@
           </li>
           <li class="bg-white rounded-xl border border-[#E6E1D5] p-4">
             <div class="text-xs font-bold text-slate-400">Automatisch</div>
-            <div class="font-bold text-slate-900">2. Antrag erscheint im Portal</div>
-            <div class="text-sm text-slate-600 mt-1">Das neue Mitglied steht sofort in Ihrer Liste – mit dem Hinweis „🔔 Neuer Antrag“. Der unterschriebene Antrag (PDF) wird meist gleich mit abgelegt.</div>
+            <div class="font-bold text-slate-900">2. Antrag erscheint im Portal &amp; E-Mail-Hinweis</div>
+            <div class="text-sm text-slate-600 mt-1">Das neue Mitglied steht sofort in Ihrer Liste – mit dem Hinweis „🔔 Neuer Antrag“ – und der Vorstand erhält sofort eine Benachrichtigungs-E-Mail im Vereins-Postfach. Der unterschriebene Antrag (PDF) wird meist gleich mit abgelegt.</div>
           </li>
           <li class="bg-white rounded-xl border border-[#E6E1D5] p-4">
             <div class="text-xs font-bold text-slate-400">Eltern</div>
@@ -356,6 +356,10 @@
               <dd class="mt-2 sm:mt-0 text-slate-600">Im <strong>☰ Menü</strong>: Öffnet einen leeren Mitgliedsantrag zum Ausdrucken – z.&nbsp;B. für Elternabende oder das Sommerfest.</dd>
             </div>
             <div class="p-4 sm:flex sm:items-start sm:gap-4">
+              <dt class="sm:w-72 shrink-0"><span class="replica px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-950 border border-emerald-300 text-xs font-bold">🧾 Spendenquittung erstellen</span></dt>
+              <dd class="mt-2 sm:mt-0 text-slate-600">Im <strong>☰ Menü</strong> (und in der Werkzeugleiste): Erstellt amtliche Zuwendungsbestätigungen für Spenden und Mitgliedsbeiträge. <a href="#aufgaben-spendenquittung" class="text-[#1B4D3E] font-semibold underline">Anleitung</a></dd>
+            </div>
+            <div class="p-4 sm:flex sm:items-start sm:gap-4">
               <dt class="sm:w-72 shrink-0"><span class="replica px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold">📁 Google Drive Ordner</span></dt>
               <dd class="mt-2 sm:mt-0 text-slate-600">Im <strong>☰ Menü</strong>: Direkte Links zu den Ordnern, in denen alle Anträge, E-Mails und Bank-Dateien gespeichert sind. Zum <strong>Anschauen</strong> – Sie müssen dort nichts tun.</dd>
             </div>
@@ -385,16 +389,23 @@
           </div>
         </div>
 
-        <!-- C: Suche & Filter -->
+        <!-- C: Suche, Filter & Werkzeugleiste -->
         <div class="bg-white rounded-2xl border border-[#E6E1D5] overflow-hidden">
-          <div class="px-5 py-3 bg-slate-50 border-b border-[#E6E1D5] font-bold text-slate-900">C · Suchen &amp; Filtern</div>
+          <div class="px-5 py-3 bg-slate-50 border-b border-[#E6E1D5] font-bold text-slate-900">C · Suchen, Filtern &amp; Werkzeugleiste (2 Zeilen über der Liste)</div>
           <div class="p-4 space-y-3 text-slate-600">
-            <p><strong>Suchfeld:</strong> Tippen Sie einfach einen Namen ein (Elternteil oder Kind) oder die Kita-Gruppe. Die Liste zeigt sofort nur passende Einträge.</p>
-            <p><strong>Filter-Knöpfe:</strong>
+            <p><strong>Zeile 1 – Suchfeld &amp; Filter-Knöpfe:</strong> Tippen Sie einfach einen Namen ein (Elternteil oder Kind), die Kita-Gruppe, IBAN oder Mandatsreferenz. Rechts daneben filtern Sie die Liste:</p>
+            <p>
               <span class="replica px-2.5 py-1 rounded-lg bg-[#1B4D3E] text-white text-xs font-bold">Alle</span>
               <span class="replica px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium">🔔 Neue Anträge</span>
               <span class="replica px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium">✅ Aktiv</span>
               <span class="replica px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium">🚪 Gekündigt</span>
+            </p>
+            <p class="pt-2 border-t border-slate-100"><strong>Zeile 2 – Schatzmeister-Werkzeuge &amp; SEPA-Einzug:</strong></p>
+            <p class="flex flex-wrap items-center gap-2">
+              <span class="replica px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-950 border border-emerald-300 text-xs font-bold">🧾 Spendenquittung</span>
+              <span class="replica px-2.5 py-1 rounded-lg bg-sky-50 text-sky-900 border border-sky-300 text-xs font-bold">📊 Auszug abgleichen (CSV)</span>
+              <span class="replica px-2.5 py-1 rounded-lg bg-amber-50 text-amber-950 border border-amber-300 text-xs font-bold">💳 Manuelle Bankbuchungen</span>
+              <span class="replica px-3 py-1 rounded-lg bg-[#1B4D3E] text-white text-xs font-bold">🏦 3. SEPA-Lastschrift (XML) erstellen</span>
             </p>
             <p class="text-sm rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-emerald-950">💡 <strong>Tipp:</strong> Klicken Sie auf <strong>„🔔 Neue Anträge“</strong>. Dann sehen Sie nur die Mitglieder, bei denen Sie noch etwas tun müssen.</p>
           </div>
@@ -564,6 +575,14 @@
                 Die E-Mail wurde vom Vereins-Konto verschickt und eine Kopie automatisch abgelegt.</div>
             </li>
           </ol>
+          <div class="rounded-lg bg-sky-50 border border-sky-200 p-3 text-sm text-sky-950 space-y-1.5">
+            <div><strong>Sonderfälle (oben im E-Mail-Fenster umschaltbar):</strong></div>
+            <ul class="list-disc pl-5 space-y-1">
+              <li><span class="replica px-2 py-0.5 rounded bg-[#1B4D3E] text-white text-[11px] font-bold">✉️ Neue Aufnahme (Vorab-Mail)</span> – der Normalfall für jedes neue Mitglied.</li>
+              <li><span class="replica px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold">🔄 Fall A: Bereits abgebucht (Nachinfo)</span> – falls ein Beitrag schon abgebucht wurde, bevor die Vorab-Mail rausging (optional mit Abbuchungsdatum und bezahltem Zeitraum).</li>
+              <li><span class="replica px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold">📅 Fall B/C: Termin-Update</span> – falls sich der geplante Einzugstermin geändert hat und Sie das Mitglied kurz informieren möchten.</li>
+            </ul>
+          </div>
           <div class="rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-950">
             <strong>Bitte nur den großen grünen Knopf benutzen.</strong> Die kleinen grauen Knöpfe („Nur in lokalem Mail-Programm öffnen“ und „📋 Kopieren“) sind nur für Ausnahmefälle gedacht. Damit wird das Mitglied <em>nicht</em> automatisch aktiviert und es wird kein Beleg abgelegt.
           </div>
@@ -590,7 +609,7 @@
           <ol class="step-list space-y-5">
             <li>
               <div class="font-bold text-slate-900">Den großen grünen Knopf über der Liste klicken</div>
-              <div class="text-slate-600"><span class="replica px-4 py-2 rounded-xl bg-[#1B4D3E] text-white text-xs font-bold">🏦 3. SEPA-Lastschrift (XML) für Skatbank erstellen</span></div>
+              <div class="text-slate-600"><span class="replica px-4 py-2 rounded-xl bg-[#1B4D3E] text-white text-xs font-bold">🏦 3. SEPA-Lastschrift (XML) erstellen</span></div>
             </li>
             <li>
               <div class="font-bold text-slate-900">Stichtag-Monat und Fälligkeitstag prüfen</div>
@@ -722,6 +741,71 @@
             </div>
           </details>
 
+          <!-- Spendenquittung -->
+          <details id="aufgaben-spendenquittung" class="group bg-white rounded-2xl border border-[#E6E1D5] overflow-hidden">
+            <summary class="px-5 py-4 flex items-center justify-between gap-3 hover:bg-slate-50">
+              <span class="font-bold text-slate-900">🧾 Eine Spendenquittung (Zuwendungsbestätigung) ausstellen</span>
+              <span class="faq-chevron text-slate-400 text-xl transition-transform">›</span>
+            </summary>
+            <div class="px-5 pb-5 pt-1 text-slate-600 space-y-4">
+              <p>Das Portal erstellt fertige, rechtskonforme PDF-Quittungen nach dem amtlichen BMF-Muster (§ 10b EStG) und legt automatisch eine Kopie für das 10-Jahres-Archiv im Google Drive ab.</p>
+              <ol class="step-list space-y-4">
+                <li><div class="font-bold text-slate-900">Spendenquittung öffnen</div>Über der Liste auf <span class="replica px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-950 border border-emerald-300 text-xs font-bold">🧾 Spendenquittung</span> klicken (oder über <strong>☰ Menü ▾</strong> bzw. direkt bei einem Mitglied unter <strong>✏️ Bearbeiten</strong>).</li>
+                <li><div class="font-bold text-slate-900">Einmalig prüfen: Finanzamt &amp; Bescheid</div>Oben rechts auf <span class="replica px-2.5 py-1 rounded-lg bg-slate-50 text-slate-800 border border-slate-300 text-xs font-bold">🏛️ Finanzamt &amp; Bescheid</span> klicken und kontrollieren, ob Steuernummer, Bescheid-Datum und Unterzeichner hinterlegt sind. Das muss nur einmal (oder bei einem neuen Bescheid) gepflegt werden.</li>
+                <li><div class="font-bold text-slate-900">Art der Bescheinigung wählen</div>
+                  <strong>💶 Geldzuwendung</strong> – amtliche Bestätigung für Geldspenden oder Mitgliedsbeiträge (jeder Betrag).<br />
+                  <strong>⚡ Vereinfachter Nachweis</strong> – bis 300,00 € (ohne Unterschrift, zusammen mit dem Kontoauszug gültig).<br />
+                  <strong>📚 Sammelbestätigung</strong> – mehrere Zahlungen auf einer Quittung mit Anlage.<br />
+                  <strong>🎁 Sachzuwendung</strong> – für Sachspenden mit Wertangabe.
+                </li>
+                <li><div class="font-bold text-slate-900">Spender &amp; Betrag eintragen</div>Ein bestehendes Mitglied können Sie oben einfach aus der Liste vorauswählen (Name &amp; Adresse werden übernommen) – oder für externe Spender frei eintippen. Betrag und Datum der Zuwendung ergänzen.</li>
+                <li><div class="font-bold text-slate-900">Erstellen, archivieren &amp; senden</div>PDF herunterladen und bei Bedarf direkt per E-Mail verschicken. Alle bereits erstellten Quittungen finden Sie jederzeit im Reiter <strong>🗂️ Ausgestellte Quittungen</strong>.</li>
+              </ol>
+              <p class="text-sm rounded-lg bg-amber-50 border border-amber-200 p-3 text-amber-950">💡 <strong>Hinweis zur Unterschrift:</strong> Amtliche Zuwendungsbestätigungen (außer dem vereinfachten Nachweis bis 300 €) müssen grundsätzlich eigenhändig unterschrieben werden – es sei denn, die „maschinelle Erstellung“ wurde beim Finanzamt angezeigt.</p>
+            </div>
+          </details>
+
+          <!-- Skatbank CSV-Auszug abgleichen -->
+          <details id="aufgaben-csv-abgleich" class="group bg-white rounded-2xl border border-[#E6E1D5] overflow-hidden">
+            <summary class="px-5 py-4 flex items-center justify-between gap-3 hover:bg-slate-50">
+              <span class="font-bold text-slate-900">📊 Skatbank-Kontoauszug (CSV) mit dem Portal abgleichen</span>
+              <span class="faq-chevron text-slate-400 text-xl transition-transform">›</span>
+            </summary>
+            <div class="px-5 pb-5 pt-1 text-slate-600 space-y-4">
+              <p>Statt jede einzelne Abbuchung von Hand zu prüfen, können Sie den Umsatz-Export der Deutschen Skatbank direkt im Portal abgleichen. <strong>Die Datei bleibt dabei 100 % auf Ihrem Gerät</strong> – erst wenn Sie auf „Übernehmen“ klicken, werden die ausgewählten Einträge gespeichert.</p>
+              <ol class="step-list space-y-4">
+                <li><div class="font-bold text-slate-900">Umsätze bei der Skatbank als CSV exportieren</div>Im Online-Banking die Umsätze des gewünschten Zeitraums als <strong>CSV-Datei</strong> herunterladen.</li>
+                <li><div class="font-bold text-slate-900">Im Portal auf <span class="replica px-2.5 py-1 rounded-lg bg-sky-50 text-sky-900 border border-sky-300 text-xs font-bold">📊 Auszug abgleichen (CSV)</span> klicken</div>Die heruntergeladene CSV-Datei auswählen oder einfach in das Feld ziehen.</li>
+                <li><div class="font-bold text-slate-900">Ergebnisse in den 6 Reitern prüfen</div>
+                  <strong>⚡ Neu auf Auszug</strong> – erkannte Beitragszahlungen, die im Portal noch offen sind.<br />
+                  <strong>✅ Abgeglichen</strong> – bereits im Portal als bezahlt verbuchte Zahlungen.<br />
+                  <strong>🚨 Rücklastschrift</strong> – fehlgeschlagene Abbuchungen auf einen Blick.<br />
+                  <strong>❓ Unbekannt / Spende</strong> – Zahlungseingänge ohne passendes Mitglied (z.&nbsp;B. Einzelspenden oder noch nicht erfasste Altmitglieder).<br />
+                  <strong>🔍 Nicht im Auszug</strong> – fällige Mitglieder ohne Zahlungseingang im gewählten Zeitraum.<br />
+                  <strong>💸 Ausgaben</strong> – sonstige Abbuchungen vom Vereinskonto.
+                </li>
+                <li><div class="font-bold text-slate-900">Buchungen übernehmen (oder neue Mitglieder anlegen)</div>Haken Sie unter <strong>⚡ Neu auf Auszug</strong> die gewünschten Zahlungen an und klicken Sie auf <span class="replica px-2.5 py-1 rounded-lg bg-[#1B4D3E] text-white text-xs font-bold">💾 Ausgewählte Buchungen in Tabelle übernehmen</span>.
+                  <br />Tauchen unter <strong>❓ Unbekannt / Spende</strong> fehlende Mitglieder auf, können Sie diese direkt anhaken und mit <span class="replica px-2.5 py-1 rounded-lg bg-purple-700 text-white text-xs font-bold">➕ Ausgewählte als neue Mitglieder anlegen</span> automatisch erfassen.</li>
+              </ol>
+            </div>
+          </details>
+
+          <!-- Manuelle Bankbuchungen -->
+          <details id="aufgaben-manuelle-buchung" class="group bg-white rounded-2xl border border-[#E6E1D5] overflow-hidden">
+            <summary class="px-5 py-4 flex items-center justify-between gap-3 hover:bg-slate-50">
+              <span class="font-bold text-slate-900">💳 Manuelle Bankbuchungen eintragen (ohne SEPA-XML)</span>
+              <span class="faq-chevron text-slate-400 text-xl transition-transform">›</span>
+            </summary>
+            <div class="px-5 pb-5 pt-1 text-slate-600 space-y-4">
+              <p>Wenn ein Beitrag <strong>ohne SEPA-XML</strong> gezahlt wurde (z.&nbsp;B. per Einzelüberweisung oder manueller Lastschrift bei der Skatbank) – oder wenn Sie nach einer Rücklastschrift den Status „bezahlt“ wieder zurücksetzen möchten:</p>
+              <ol class="step-list space-y-4">
+                <li><div class="font-bold text-slate-900">Über der Liste auf <span class="replica px-2.5 py-1 rounded-lg bg-amber-50 text-amber-950 border border-amber-300 text-xs font-bold">💳 Manuelle Bankbuchungen</span> klicken.</div></li>
+                <li><div class="font-bold text-slate-900">Mitglied suchen &amp; Häkchen setzen (oder entfernen)</div>Optional oben das Buchungsdatum der Skatbank eintragen. Ein gesetztes Häkchen markiert den 12-Monats-Zeitraum als bezahlt und schiebt den nächsten Einzug automatisch um +12 Monate weiter; ein entferntes Häkchen setzt das Mitglied wieder auf „offen / fällig“.</li>
+                <li><div class="font-bold text-slate-900">Speichern</div>Auf <span class="replica px-3 py-1 rounded-xl bg-[#1B4D3E] text-white text-xs font-bold">💾 Änderungen speichern &amp; Tabelle aktualisieren</span> klicken. Das Häkchen zum Archivieren des Abgleich-Protokolls (CSV) im Drive am besten gesetzt lassen – ideal für die Kassenprüfung.</li>
+              </ol>
+            </div>
+          </details>
+
           <!-- Dateien finden -->
           <details class="group bg-white rounded-2xl border border-[#E6E1D5] overflow-hidden">
             <summary class="px-5 py-4 flex items-center justify-between gap-3 hover:bg-slate-50">
@@ -736,7 +820,8 @@
                 <li>📄 allen eingegangenen Anträgen</li>
                 <li>✉️ allen verschickten Willkommens-Mails</li>
                 <li>🚪 allen Kündigungen</li>
-                <li>🏦 allen Bank-Dateien der Beitragseinzüge (sortiert nach Jahr)</li>
+                <li>🏦 allen Bank-Dateien der Beitragseinzüge &amp; Abgleich-Protokollen (sortiert nach Jahr)</li>
+                <li>🧾 allen ausgestellten Spendenquittungen (10-Jahres-Archiv)</li>
               </ul>
               <p class="text-sm">Alle Dateien sind automatisch nach dem Muster <em>Datum_Nachname_Vorname_Art</em> benannt, z.&nbsp;B. <code class="px-1 rounded bg-slate-100 text-xs">2026-11-05_Muster_Erika_Mitgliedsantrag.pdf</code>.</p>
             </div>
@@ -839,8 +924,8 @@
           </div>
           <div class="bg-white rounded-xl border border-sky-300 p-4">
             <div class="text-xs font-bold uppercase tracking-wider text-sky-700">Monatlich / bei Fälligkeit</div>
-            <div class="font-bold text-slate-900 mt-1">Fällige Beiträge einziehen</div>
-            <div class="text-sm text-slate-600 mt-1">Kurz prüfen, ob die Kachel „Fällig bis …“ &gt; 0 ist, ggf. Schritt 3 ausführen und danach Kontoauszug auf Rücklastschriften prüfen.</div>
+            <div class="font-bold text-slate-900 mt-1">Fällige Beiträge einziehen &amp; Kontoauszug abgleichen</div>
+            <div class="text-sm text-slate-600 mt-1">Kurz prüfen, ob die Kachel „Fällig bis …“ &gt; 0 ist, ggf. Schritt 3 ausführen und danach mit <a href="#aufgaben-csv-abgleich" class="underline text-[#1B4D3E]">📊 Auszug abgleichen (CSV)</a> auf Zahlungseingänge &amp; Rücklastschriften prüfen.</div>
           </div>
           <div class="bg-white rounded-xl border border-[#E6E1D5] p-4">
             <div class="text-xs font-bold uppercase tracking-wider text-amber-700">Sommer</div>
@@ -879,6 +964,8 @@
             <div class="p-4 sm:grid sm:grid-cols-[200px_1fr] sm:gap-4"><dt class="font-bold text-slate-900">TAN</dt><dd class="text-slate-600">Der Bestätigungscode beim Online-Banking, den Sie z.&nbsp;B. per Banking-App bekommen.</dd></div>
             <div class="p-4 sm:grid sm:grid-cols-[200px_1fr] sm:gap-4"><dt class="font-bold text-slate-900">Browser</dt><dd class="text-slate-600">Das Programm, mit dem Sie Internetseiten öffnen – z.&nbsp;B. Safari, Chrome, Firefox oder Edge.</dd></div>
             <div class="p-4 sm:grid sm:grid-cols-[200px_1fr] sm:gap-4"><dt class="font-bold text-slate-900">Rücklastschrift</dt><dd class="text-slate-600">Eine Abbuchung, die nicht geklappt hat und an uns zurückgebucht wurde.</dd></div>
+            <div class="p-4 sm:grid sm:grid-cols-[200px_1fr] sm:gap-4"><dt class="font-bold text-slate-900">CSV-Datei (Kontoauszug)</dt><dd class="text-slate-600">Eine einfache Tabellen-Datei, die Sie im Online-Banking der Skatbank herunterladen können. Das Portal nutzt sie für den automatischen Abgleich unter „📊 Auszug abgleichen (CSV)“.</dd></div>
+            <div class="p-4 sm:grid sm:grid-cols-[200px_1fr] sm:gap-4"><dt class="font-bold text-slate-900">Spendenquittung / Zuwendungsbestätigung</dt><dd class="text-slate-600">Die offizielle Bescheinigung für das Finanzamt (nach amtlichem BMF-Muster), damit Spender und Mitglieder ihre Zahlungen steuerlich absetzen können.</dd></div>
           </dl>
         </div>
       </section>
