@@ -5665,9 +5665,9 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
       el.filterButtonGroup.querySelectorAll('.filter-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           el.filterButtonGroup.querySelectorAll('.filter-btn').forEach(b => {
-            b.className = 'filter-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200 transition-colors';
+            b.className = 'filter-btn whitespace-nowrap shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200 transition-colors';
           });
-          btn.className = 'filter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1B4D3E] text-white transition-colors';
+          btn.className = 'filter-btn whitespace-nowrap shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1B4D3E] text-white transition-colors';
           state.filter = btn.getAttribute('data-filter') || 'ALL';
           renderTable();
         });

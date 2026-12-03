@@ -364,53 +364,58 @@
     <!-- Main Table Card -->
     <div class="bg-white rounded-2xl border border-[#E6E1D5] shadow-xs overflow-hidden">
 
-      <!-- Toolbar: Search, Task Filters, and Big Skatbank SEPA XML Button -->
-      <div class="p-4 sm:p-5 border-b border-[#E6E1D5] bg-slate-50/60 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div class="flex flex-col sm:flex-row sm:items-center gap-3 flex-1">
-          <div class="relative flex-1 max-w-sm">
+      <!-- Toolbar: Row 1 (Search + Filter Pills) & Row 2 (Treasurer Tools + Primary SEPA Action) -->
+      <div class="p-4 sm:p-5 border-b border-[#E6E1D5] bg-slate-50/60 space-y-3">
+        <!-- Row 1: Search & Status Filter Track -->
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div class="relative w-full md:flex-1 md:max-w-md">
             <input
               type="text"
               id="memberSearchInput"
               placeholder="Name, Kind, Gruppe, IBAN oder Mandatsreferenz..."
               class="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E] bg-white"
             />
-            <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
           </div>
 
-          <div class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0" id="filterButtonGroup">
-            <button data-filter="ALL" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1B4D3E] text-white transition-colors">
+          <div class="flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200 overflow-x-auto max-w-full shrink-0" id="filterButtonGroup">
+            <button type="button" data-filter="ALL" class="filter-btn whitespace-nowrap shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1B4D3E] text-white transition-colors">
               Alle (<span id="countFilterAll">0</span>)
             </button>
-            <button data-filter="PENDING" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200 transition-colors">
+            <button type="button" data-filter="PENDING" class="filter-btn whitespace-nowrap shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200 transition-colors">
               🔔 Neue Anträge (<span id="countFilterPending">0</span>)
             </button>
-            <button data-filter="ACTIVE" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200 transition-colors">
+            <button type="button" data-filter="ACTIVE" class="filter-btn whitespace-nowrap shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200 transition-colors">
               ✅ Aktiv (<span id="countFilterActive">0</span>)
             </button>
-            <button data-filter="CANCELLED" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200 transition-colors">
+            <button type="button" data-filter="CANCELLED" class="filter-btn whitespace-nowrap shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200 transition-colors">
               🚪 Gekündigt (<span id="countFilterCancelled">0</span>)
             </button>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2 shrink-0">
-          <button type="button" id="openDonationReceiptModalBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-300 text-xs font-bold shadow-2xs transition-colors">
-            <span>🧾</span>
-            <span>Spendenquittung</span>
-          </button>
-          <button type="button" id="openBankCompareModalBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 text-xs font-bold shadow-2xs transition-colors">
-            <span>📊</span>
-            <span>Auszug abgleichen (CSV)</span>
-          </button>
-          <button type="button" id="openManualBookingsModalBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs font-bold shadow-2xs transition-colors">
-            <span>💳</span>
-            <span>Manuelle Bankbuchungen</span>
-          </button>
-          <button id="openSepaModalBtn" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1B4D3E] hover:bg-[#003629] text-white text-xs font-bold shadow-sm transition-colors">
+        <!-- Row 2: Treasurer Actions & Primary SEPA XML CTA -->
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-3 border-t border-slate-200">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="openDonationReceiptModalBtn" class="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-300 text-xs font-bold whitespace-nowrap shadow-2xs transition-colors">
+              <span>🧾</span>
+              <span>Spendenquittung</span>
+            </button>
+            <button type="button" id="openBankCompareModalBtn" class="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 text-xs font-bold whitespace-nowrap shadow-2xs transition-colors">
+              <span>📊</span>
+              <span>Auszug abgleichen (CSV)</span>
+            </button>
+            <button type="button" id="openManualBookingsModalBtn" class="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs font-bold whitespace-nowrap shadow-2xs transition-colors">
+              <span>💳</span>
+              <span>Manuelle Bankbuchungen</span>
+            </button>
+          </div>
+
+          <button type="button" id="openSepaModalBtn" title="SEPA-Sammellastschrift (pain.008.001.08 XML) für Deutsche Skatbank erstellen" class="inline-flex items-center justify-center gap-2 h-9 px-4 rounded-xl bg-[#1B4D3E] hover:bg-[#003629] text-white text-xs font-bold whitespace-nowrap shadow-sm transition-colors shrink-0">
             <span>🏦</span>
-            <span>3. SEPA-Lastschrift (XML) für Skatbank erstellen</span>
+            <span>3. SEPA-Lastschrift (XML) erstellen</span>
           </button>
         </div>
       </div>
