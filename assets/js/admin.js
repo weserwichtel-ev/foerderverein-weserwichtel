@@ -477,6 +477,16 @@
     manualBookingsFilter: 'ALL',
     manualBookingsSearch: '',
     manualBookingsFocusedMemberId: null,
+    bankCompareResult: null,
+    bankCompareTab: 'NEW_IN_BANK',
+    bankCompareSearch: '',
+    bankCompareSelectedKeys: new Set(),
+    bankCompareStartMonths: {},
+    bankCompareUnmatchedSelectedKeys: new Set(),
+    bankCompareUnmatchedStartMonths: {},
+    bankCompareReturnAfterPaperSave: false,
+    bankCompareLastParsed: null,
+    bankCompareLastFileName: '',
     lastFetchedAt: 0,
     paperMandateManuallyEdited: false,
     paperNextDueManuallyEdited: false,
@@ -607,6 +617,36 @@
     manualBookingsArchiveCsvCheck: document.getElementById('manualBookingsArchiveCsvCheck'),
     saveManualBookingsBtn: document.getElementById('saveManualBookingsBtn'),
 
+    // Skatbank CSV Compare Modal
+    openBankCompareModalBtn: document.getElementById('openBankCompareModalBtn'),
+    bankCompareModal: document.getElementById('bankCompareModal'),
+    closeBankCompareModalBtn: document.getElementById('closeBankCompareModalBtn'),
+    cancelBankCompareModalBtn: document.getElementById('cancelBankCompareModalBtn'),
+    bankCompareDropzone: document.getElementById('bankCompareDropzone'),
+    bankCompareFileInput: document.getElementById('bankCompareFileInput'),
+    bankCompareSelectFileBtn: document.getElementById('bankCompareSelectFileBtn'),
+    bankCompareFileMeta: document.getElementById('bankCompareFileMeta'),
+    bankCompareFileMetaText: document.getElementById('bankCompareFileMetaText'),
+    bankCompareResetBtn: document.getElementById('bankCompareResetBtn'),
+    bankCompareResultsArea: document.getElementById('bankCompareResultsArea'),
+    bankCompareTabs: document.getElementById('bankCompareTabs'),
+    bcCountNew: document.getElementById('bcCountNew'),
+    bcCountMatched: document.getElementById('bcCountMatched'),
+    bcCountChargeback: document.getElementById('bcCountChargeback'),
+    bcCountUnmatched: document.getElementById('bcCountUnmatched'),
+    bcCountMissing: document.getElementById('bcCountMissing'),
+    bcCountExpenses: document.getElementById('bcCountExpenses'),
+    bankCompareSearchInput: document.getElementById('bankCompareSearchInput'),
+    bankCompareSelectionControls: document.getElementById('bankCompareSelectionControls'),
+    bcSelectAllNewBtn: document.getElementById('bcSelectAllNewBtn'),
+    bcDeselectAllNewBtn: document.getElementById('bcDeselectAllNewBtn'),
+    bankCompareList: document.getElementById('bankCompareList'),
+    bankCompareArchiveBox: document.getElementById('bankCompareArchiveBox'),
+    bankCompareArchiveCsvCheck: document.getElementById('bankCompareArchiveCsvCheck'),
+    downloadBankCompareReportBtn: document.getElementById('downloadBankCompareReportBtn'),
+    createUnmatchedMembersBtn: document.getElementById('createUnmatchedMembersBtn'),
+    applyBankCompareMatchesBtn: document.getElementById('applyBankCompareMatchesBtn'),
+
     // Manage / Cancel Member Modal
     manageMemberModal: document.getElementById('manageMemberModal'),
     closeManageMemberModalBtn: document.getElementById('closeManageMemberModalBtn'),
@@ -619,6 +659,9 @@
     editChildGroup: document.getElementById('editChildGroup'),
     editFee: document.getElementById('editFee'),
     editEmail: document.getElementById('editEmail'),
+    editPhone: document.getElementById('editPhone'),
+    editAddress: document.getElementById('editAddress'),
+    editCity: document.getElementById('editCity'),
     editIban: document.getElementById('editIban'),
     editMandateRef: document.getElementById('editMandateRef'),
     editNextDueMonth: document.getElementById('editNextDueMonth'),
@@ -2733,6 +2776,1136 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
   }
 
   /**
+   * Skatbank Kontoauszug (CSV) Parser & Database Reconciliation
+   */
+  function decodeCsvArrayBuffer(buffer) {
+    let text = '';
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+    } catch (e) {
+      try {
+        text = new TextDecoder('windows-1252').decode(buffer);
+      } catch (e2) {
+        text = new TextDecoder('iso-8859-1').decode(buffer);
+      }
+    }
+    return text.replace(/^\uFEFF/, '');
+  }
+
+  function parseSemicolonCsv(text) {
+    const rows = [];
+    let row = [];
+    let field = '';
+    let inQuotes = false;
+    const str = String(text || '');
+
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (str[i + 1] === '"') {
+            field += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          field += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ';') {
+        row.push(field);
+        field = '';
+      } else if (ch === '\r') {
+        if (str[i + 1] === '\n') i++;
+        row.push(field);
+        rows.push(row);
+        row = [];
+        field = '';
+      } else if (ch === '\n') {
+        row.push(field);
+        rows.push(row);
+        row = [];
+        field = '';
+      } else {
+        field += ch;
+      }
+    }
+    if (field.length > 0 || row.length > 0) {
+      row.push(field);
+      rows.push(row);
+    }
+    return rows.filter(r => r.some(cell => String(cell || '').trim() !== ''));
+  }
+
+  function parseGermanAmount(str) {
+    let s = String(str || '').trim().replace(/\s+/g, '').replace(/EUR|€/gi, '');
+    if (!s) return NaN;
+    if (s.includes(',')) {
+      s = s.replace(/\./g, '').replace(',', '.');
+    }
+    const num = parseFloat(s);
+    return Number.isFinite(num) ? num : NaN;
+  }
+
+  function parseGermanDateToIso(str) {
+    const s = String(str || '').trim();
+    if (!s) return '';
+    let m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+    if (m) {
+      const day = parseInt(m[1], 10);
+      const mo = parseInt(m[2], 10);
+      if (mo >= 1 && mo <= 12 && day >= 1 && day <= 31) {
+        return `${m[3]}-${pad2(mo)}-${pad2(day)}`;
+      }
+    }
+    m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (m) {
+      return `${m[1]}-${pad2(parseInt(m[2], 10))}-${pad2(parseInt(m[3], 10))}`;
+    }
+    return '';
+  }
+
+  function normalizeHeaderKey(h) {
+    return String(h || '')
+      .toLowerCase()
+      .replace(/ä/g, 'ae')
+      .replace(/ö/g, 'oe')
+      .replace(/ü/g, 'ue')
+      .replace(/ß/g, 'ss')
+      .replace(/[^a-z0-9]/g, '');
+  }
+
+  function parseSkatbankCsv(text) {
+    const rawRows = parseSemicolonCsv(text);
+    if (rawRows.length < 2) {
+      throw new Error('Die CSV-Datei enthält keine Buchungszeilen.');
+    }
+
+    let headerIdx = -1;
+    let colMap = {};
+    for (let i = 0; i < Math.min(rawRows.length, 25); i++) {
+      const keys = rawRows[i].map(normalizeHeaderKey);
+      const hasDate = keys.includes('buchungstag');
+      const hasAmount = keys.includes('betrag');
+      if (hasDate && hasAmount) {
+        headerIdx = i;
+        keys.forEach((k, idx) => {
+          if (k === 'buchungstag') colMap.buchungstag = idx;
+          else if (k === 'valutadatum') colMap.valutadatum = idx;
+          else if (k === 'namezahlungsbeteiligter') colMap.partnerName = idx;
+          else if (k === 'ibanzahlungsbeteiligter') colMap.partnerIban = idx;
+          else if (k === 'bicswiftcodezahlungsbeteiligter' || k === 'biczahlungsbeteiligter') colMap.partnerBic = idx;
+          else if (k === 'buchungstext') colMap.buchungstext = idx;
+          else if (k === 'verwendungszweck') colMap.verwendungszweck = idx;
+          else if (k === 'betrag') colMap.betrag = idx;
+          else if (k === 'waehrung' || k === 'wahrung') colMap.waehrung = idx;
+          else if (k === 'glaeubigerid' || k === 'glaubigerid') colMap.glaeubigerId = idx;
+          else if (k === 'mandatsreferenz') colMap.mandatsreferenz = idx;
+        });
+        break;
+      }
+    }
+
+    if (headerIdx === -1) {
+      throw new Error('Keine gültige Skatbank-CSV gefunden (Spalten „Buchungstag“ und „Betrag“ fehlen).');
+    }
+
+    const parsedRows = [];
+    let minDateIso = '';
+    let maxDateIso = '';
+
+    for (let r = headerIdx + 1; r < rawRows.length; r++) {
+      const cells = rawRows[r];
+      const get = (idx) => (idx !== undefined && cells[idx] !== undefined) ? String(cells[idx]).trim() : '';
+
+      const buchungstag = get(colMap.buchungstag);
+      const bookingDateIso = parseGermanDateToIso(buchungstag);
+      const amount = parseGermanAmount(get(colMap.betrag));
+      if (!bookingDateIso || Number.isNaN(amount)) continue;
+
+      const valutadatum = get(colMap.valutadatum);
+      const partnerName = get(colMap.partnerName);
+      const rawIban = get(colMap.partnerIban);
+      const partnerBic = get(colMap.partnerBic);
+      const buchungstext = get(colMap.buchungstext);
+      const verwendungszweck = get(colMap.verwendungszweck);
+      const waehrung = get(colMap.waehrung) || 'EUR';
+      const glaeubigerId = get(colMap.glaeubigerId);
+      const rawMandate = get(colMap.mandatsreferenz);
+
+      let mandateRef = rawMandate;
+      if (!mandateRef && verwendungszweck) {
+        const mrefMatch = verwendungszweck.match(/MREF:\s*([A-Za-z0-9._/-]+)/i)
+          || verwendungszweck.match(/\b(WW-\d{4}-\d{3,6})\b/i);
+        if (mrefMatch && mrefMatch[1]) mandateRef = mrefMatch[1].trim();
+      }
+
+      let iban = cleanIban(rawIban);
+      if (!iban && verwendungszweck) {
+        const ibanMatch = verwendungszweck.match(/IBAN:\s*([A-Z]{2}\d{2}[A-Z0-9]{10,30})/i);
+        if (ibanMatch && ibanMatch[1]) iban = cleanIban(ibanMatch[1]);
+      }
+
+      if (!minDateIso || bookingDateIso < minDateIso) minDateIso = bookingDateIso;
+      if (!maxDateIso || bookingDateIso > maxDateIso) maxDateIso = bookingDateIso;
+
+      parsedRows.push({
+        key: `bc_${r}_${bookingDateIso}`,
+        lineNumber: r + 1,
+        buchungstag,
+        bookingDateIso,
+        bookingYM: bookingDateIso.slice(0, 7),
+        valutadatum,
+        partnerName,
+        iban,
+        bic: partnerBic,
+        buchungstext,
+        verwendungszweck,
+        amount,
+        waehrung,
+        glaeubigerId,
+        mandateRef
+      });
+    }
+
+    return {
+      rows: parsedRows,
+      minDateIso,
+      maxDateIso
+    };
+  }
+
+  function normalizePersonName(str) {
+    return String(str || '')
+      .toLowerCase()
+      .replace(/ä/g, 'ae')
+      .replace(/ö/g, 'oe')
+      .replace(/ü/g, 'ue')
+      .replace(/ß/g, 'ss')
+      .replace(/[,./-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function splitBankPartnerName(partnerName) {
+    const raw = String(partnerName || '').trim();
+    if (!raw) {
+      return { firstName: 'Mitglied', lastName: 'Unbekannt', accountHolder: 'Unbekannt' };
+    }
+    if (raw.includes(',')) {
+      const idx = raw.indexOf(',');
+      const last = raw.slice(0, idx).trim();
+      const first = raw.slice(idx + 1).trim();
+      if (last && first) {
+        return { firstName: first, lastName: last, accountHolder: `${first} ${last}`.trim() };
+      }
+      const fallback = last || first;
+      return { firstName: 'Mitglied', lastName: fallback, accountHolder: fallback };
+    }
+    const parts = raw.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      const last = parts[parts.length - 1];
+      const first = parts.slice(0, -1).join(' ');
+      return { firstName: first, lastName: last, accountHolder: raw };
+    }
+    return { firstName: 'Mitglied', lastName: raw, accountHolder: raw };
+  }
+
+  function matchBankRowToMember(row, members) {
+    const list = Array.isArray(members) ? members : [];
+    const rowMandate = String(row.mandateRef || '').trim().toUpperCase();
+    if (rowMandate) {
+      const m = list.find(mem => String(mem.mandateRef || mem.id || '').trim().toUpperCase() === rowMandate);
+      if (m) return { member: m, matchBy: 'Mandatsreferenz' };
+    }
+
+    const rowIban = cleanIban(row.iban);
+    if (rowIban) {
+      const m = list.find(mem => cleanIban(mem.iban) === rowIban);
+      if (m) return { member: m, matchBy: 'IBAN' };
+    }
+
+    const partnerNorm = normalizePersonName(row.partnerName);
+    if (partnerNorm) {
+      const partnerParts = partnerNorm.split(' ').filter(Boolean);
+      const partnerReversed = partnerParts.length >= 2
+        ? `${partnerParts.slice(1).join(' ')} ${partnerParts[0]}`
+        : partnerNorm;
+      const m = list.find(mem => {
+        const lastFirst = normalizePersonName(`${mem.lastName || ''} ${mem.firstName || ''}`);
+        const firstLast = normalizePersonName(`${mem.firstName || ''} ${mem.lastName || ''}`);
+        const holder = normalizePersonName(mem.accountHolder || '');
+        return (
+          (lastFirst && (partnerNorm === lastFirst || partnerReversed === lastFirst)) ||
+          (firstLast && (partnerNorm === firstLast || partnerReversed === firstLast)) ||
+          (holder && (partnerNorm === holder || partnerReversed === holder))
+        );
+      });
+      if (m) return { member: m, matchBy: 'Name' };
+    }
+
+    return null;
+  }
+
+  function isBookingAlreadyRecorded(member, bookingYM) {
+    if (!member || !bookingYM) return false;
+    const paidYears = Array.isArray(member.paidYears)
+      ? member.paidYears.map(s => String(s || '').trim()).filter(Boolean)
+      : [];
+    const nextDueYM = getMemberNextDueMonth(member);
+
+    if (isMemberCurrentlyCovered(member)) {
+      const coveredStartYM = resolveRetroBillingDates(member).coveredStartYM;
+      if (coveredStartYM && nextDueYM && bookingYM >= coveredStartYM && bookingYM < nextDueYM) {
+        return true;
+      }
+    }
+
+    const periodAscii = formatPeriodAscii(bookingYM);
+    if (paidYears.includes(periodAscii)) return true;
+
+    const bookingYear = bookingYM.slice(0, 4);
+    for (let i = 0; i < paidYears.length; i++) {
+      const p = paidYears[i];
+      const pm = p.match(/^(\d{2})[./](\d{4})\s*[-–]\s*(\d{2})[./](\d{4})$/);
+      if (pm) {
+        const sYM = `${pm[2]}-${pm[1]}`;
+        const eYM = `${pm[4]}-${pm[3]}`;
+        if (bookingYM >= sYM && bookingYM <= eYM) return true;
+      } else if (p === bookingYear && nextDueYM > bookingYM) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  function compareSkatbankRowsWithMembers(parsed, members) {
+    const list = Array.isArray(members) ? members : [];
+    const NEW_IN_BANK = [];
+    const MATCHED_OK = [];
+    const CHARGEBACK = [];
+    const UNMATCHED = [];
+    const EXPENSES = [];
+    const matchedMemberIds = new Set();
+
+    parsed.rows.forEach(row => {
+      const match = matchBankRowToMember(row, list);
+      const isChargebackText = /r[uü]cklastschrift|retoure|storno|unbezahlt|widerspruch/i.test(
+        `${row.buchungstext} ${row.verwendungszweck}`
+      );
+
+      const warnings = [];
+      if (match) {
+        const m = match.member;
+        const dbFee = parseFloat(m.fee || 24);
+        if (row.amount >= 0 && Math.abs(row.amount - dbFee) > 0.01) {
+          warnings.push(`Betrag weicht ab (Bank: ${formatCurrency(row.amount)} vs. DB: ${formatCurrency(dbFee)})`);
+        }
+        const rowMref = String(row.mandateRef || '').trim().toUpperCase();
+        const dbMref = String(m.mandateRef || '').trim().toUpperCase();
+        if (rowMref && dbMref && rowMref !== dbMref) {
+          warnings.push(`Mandatsref. weicht ab (Bank: ${rowMref} vs. DB: ${dbMref})`);
+        }
+        if (m.status === 'Gekündigt') {
+          warnings.push('Mitglied ist in DB als „Gekündigt“ markiert!');
+        } else if (!memberHasPdf(m) || m.status !== 'Aktiv') {
+          warnings.push('Schritt 1/2 (PDF oder Vorab-Mail) noch offen');
+        }
+      }
+
+      if (row.amount < 0) {
+        if (isChargebackText || match) {
+          CHARGEBACK.push({
+            key: row.key,
+            row,
+            member: match ? match.member : null,
+            matchBy: match ? match.matchBy : '',
+            warnings
+          });
+        } else {
+          EXPENSES.push({ key: row.key, row });
+        }
+        return;
+      }
+
+      if (match) {
+        matchedMemberIds.add(match.member.id);
+        const alreadyRecorded = isBookingAlreadyRecorded(match.member, row.bookingYM);
+        const entry = {
+          key: row.key,
+          row,
+          member: match.member,
+          matchBy: match.matchBy,
+          warnings
+        };
+        if (alreadyRecorded) {
+          MATCHED_OK.push(entry);
+        } else {
+          NEW_IN_BANK.push(entry);
+        }
+      } else {
+        UNMATCHED.push({ key: row.key, row });
+      }
+    });
+
+    const MISSING_IN_BANK = list
+      .filter(m => m.status !== 'Gekündigt' && isMemberCurrentlyCovered(m) && !matchedMemberIds.has(m.id))
+      .map(m => ({ key: `missing_${m.id}`, member: m }));
+
+    return {
+      minDateIso: parsed.minDateIso,
+      maxDateIso: parsed.maxDateIso,
+      totalRows: parsed.rows.length,
+      NEW_IN_BANK,
+      MATCHED_OK,
+      CHARGEBACK,
+      UNMATCHED,
+      MISSING_IN_BANK,
+      EXPENSES
+    };
+  }
+
+  function resetBankCompareState() {
+    state.bankCompareResult = null;
+    state.bankCompareTab = 'NEW_IN_BANK';
+    state.bankCompareSearch = '';
+    state.bankCompareSelectedKeys = new Set();
+    state.bankCompareStartMonths = {};
+    state.bankCompareUnmatchedSelectedKeys = new Set();
+    state.bankCompareUnmatchedStartMonths = {};
+    state.bankCompareReturnAfterPaperSave = false;
+    state.bankCompareLastParsed = null;
+    state.bankCompareLastFileName = '';
+    if (el.bankCompareFileInput) el.bankCompareFileInput.value = '';
+    if (el.bankCompareSearchInput) el.bankCompareSearchInput.value = '';
+    if (el.bankCompareDropzone) el.bankCompareDropzone.classList.remove('hidden');
+    if (el.bankCompareFileMeta) el.bankCompareFileMeta.classList.add('hidden');
+    if (el.bankCompareResultsArea) el.bankCompareResultsArea.classList.add('hidden');
+    if (el.downloadBankCompareReportBtn) el.downloadBankCompareReportBtn.classList.add('hidden');
+    if (el.createUnmatchedMembersBtn) el.createUnmatchedMembersBtn.classList.add('hidden');
+    if (el.applyBankCompareMatchesBtn) el.applyBankCompareMatchesBtn.classList.add('hidden');
+  }
+
+  async function openBankCompareModal() {
+    if (!state.isDemoMode && el.openBankCompareModalBtn) {
+      const origHtml = el.openBankCompareModalBtn.innerHTML;
+      el.openBankCompareModalBtn.disabled = true;
+      el.openBankCompareModalBtn.innerHTML = '<span>⏳ Lade DB...</span>';
+      try {
+        await fetchMembers({ silent: true });
+      } finally {
+        el.openBankCompareModalBtn.disabled = false;
+        el.openBankCompareModalBtn.innerHTML = origHtml;
+      }
+    }
+    resetBankCompareState();
+    if (el.bankCompareModal) el.bankCompareModal.classList.remove('hidden');
+  }
+
+  function closeBankCompareModal() {
+    if (el.bankCompareModal) el.bankCompareModal.classList.add('hidden');
+  }
+
+  function applyParsedSkatbankData(parsed, fileName, preserveSelection = false) {
+    const result = compareSkatbankRowsWithMembers(parsed, state.members);
+    state.bankCompareResult = result;
+    state.bankCompareLastParsed = parsed;
+    state.bankCompareLastFileName = fileName;
+
+    if (!preserveSelection) {
+      state.bankCompareSelectedKeys = new Set();
+      state.bankCompareStartMonths = {};
+      state.bankCompareUnmatchedSelectedKeys = new Set();
+      state.bankCompareUnmatchedStartMonths = {};
+      result.NEW_IN_BANK.forEach(item => {
+        state.bankCompareStartMonths[item.key] = item.row.bookingYM;
+        if (item.member.status !== 'Gekündigt') {
+          state.bankCompareSelectedKeys.add(item.key);
+        }
+      });
+      result.UNMATCHED.forEach(item => {
+        state.bankCompareUnmatchedStartMonths[item.key] = item.row.bookingYM;
+      });
+
+      if (result.NEW_IN_BANK.length > 0) state.bankCompareTab = 'NEW_IN_BANK';
+      else if (result.UNMATCHED.length > 0) state.bankCompareTab = 'UNMATCHED';
+      else if (result.CHARGEBACK.length > 0) state.bankCompareTab = 'CHARGEBACK';
+      else state.bankCompareTab = 'MATCHED_OK';
+    }
+
+    const rangeStr = (result.minDateIso && result.maxDateIso)
+      ? `${formatIsoDateGerman(result.minDateIso)} – ${formatIsoDateGerman(result.maxDateIso)}`
+      : '–';
+
+    if (el.bankCompareDropzone) el.bankCompareDropzone.classList.add('hidden');
+    if (el.bankCompareFileMeta) el.bankCompareFileMeta.classList.remove('hidden');
+    if (el.bankCompareFileMetaText) {
+      el.bankCompareFileMetaText.innerHTML = `<strong>${escapeHtml(fileName)}</strong> · ${result.totalRows} Buchungen · Auszugszeitraum: <strong>${escapeHtml(rangeStr)}</strong>`;
+    }
+    if (el.bankCompareResultsArea) el.bankCompareResultsArea.classList.remove('hidden');
+    if (el.downloadBankCompareReportBtn) el.downloadBankCompareReportBtn.classList.remove('hidden');
+
+    renderBankCompareResults();
+  }
+
+  function handleBankCompareFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const text = decodeCsvArrayBuffer(e.target.result);
+        const parsed = parseSkatbankCsv(text);
+        if (parsed.rows.length === 0) {
+          alert('Keine gültigen Buchungszeilen in dieser CSV gefunden.');
+          return;
+        }
+        applyParsedSkatbankData(parsed, file.name, false);
+        showToast(`Skatbank-Auszug ausgewertet: ${parsed.rows.length} Buchungen geprüft.`, 'success');
+      } catch (err) {
+        alert('CSV konnte nicht ausgewertet werden: ' + err.message);
+      }
+    };
+    reader.onerror = () => {
+      alert('Datei konnte nicht gelesen werden.');
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function updateBankCompareTabsUi() {
+    if (!el.bankCompareTabs) return;
+    el.bankCompareTabs.querySelectorAll('.bc-tab-btn').forEach(btn => {
+      const t = btn.getAttribute('data-bc-tab');
+      if (t === state.bankCompareTab) {
+        btn.className = 'bc-tab-btn p-2.5 rounded-xl border border-[#1B4D3E] bg-[#1B4D3E] text-white text-left transition-colors';
+      } else {
+        btn.className = 'bc-tab-btn p-2.5 rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-800 text-left transition-colors';
+      }
+    });
+  }
+
+  function renderBankCompareResults() {
+    const res = state.bankCompareResult;
+    if (!res || !el.bankCompareList) return;
+
+    if (el.bcCountNew) el.bcCountNew.textContent = res.NEW_IN_BANK.length;
+    if (el.bcCountMatched) el.bcCountMatched.textContent = res.MATCHED_OK.length;
+    if (el.bcCountChargeback) el.bcCountChargeback.textContent = res.CHARGEBACK.length;
+    if (el.bcCountUnmatched) el.bcCountUnmatched.textContent = res.UNMATCHED.length;
+    if (el.bcCountMissing) el.bcCountMissing.textContent = res.MISSING_IN_BANK.length;
+    if (el.bcCountExpenses) el.bcCountExpenses.textContent = res.EXPENSES.length;
+
+    updateBankCompareTabsUi();
+
+    const isNewTab = state.bankCompareTab === 'NEW_IN_BANK';
+    const isUnmatchedTab = state.bankCompareTab === 'UNMATCHED';
+    if (el.bankCompareSelectionControls) {
+      const showSelectControls = (isNewTab && res.NEW_IN_BANK.length > 0) || (isUnmatchedTab && res.UNMATCHED.length > 0);
+      el.bankCompareSelectionControls.classList.toggle('hidden', !showSelectControls);
+    }
+
+    const selectedCount = res.NEW_IN_BANK.filter(item => state.bankCompareSelectedKeys.has(item.key)).length;
+    const unmatchedSelectedCount = res.UNMATCHED.filter(item => state.bankCompareUnmatchedSelectedKeys.has(item.key)).length;
+
+    if (el.bankCompareArchiveBox) {
+      el.bankCompareArchiveBox.classList.toggle('hidden', selectedCount === 0);
+    }
+    if (el.createUnmatchedMembersBtn) {
+      const showCreateBtn = isUnmatchedTab && res.UNMATCHED.length > 0;
+      el.createUnmatchedMembersBtn.classList.toggle('hidden', !showCreateBtn);
+      el.createUnmatchedMembersBtn.disabled = unmatchedSelectedCount === 0;
+      el.createUnmatchedMembersBtn.innerHTML = unmatchedSelectedCount > 0
+        ? `<span>➕ ${unmatchedSelectedCount} als neue${unmatchedSelectedCount === 1 ? 's Mitglied' : ' Mitglieder'} anlegen</span>`
+        : '<span>➕ Ausgewählte als neue Mitglieder anlegen</span>';
+    }
+    if (el.applyBankCompareMatchesBtn) {
+      el.applyBankCompareMatchesBtn.classList.toggle('hidden', res.NEW_IN_BANK.length === 0 || isUnmatchedTab);
+      el.applyBankCompareMatchesBtn.disabled = selectedCount === 0;
+      el.applyBankCompareMatchesBtn.innerHTML = selectedCount > 0
+        ? `<span>💾 ${selectedCount} ausgewählte Buchung${selectedCount === 1 ? '' : 'en'} in Tabelle übernehmen</span>`
+        : '<span>💾 Ausgewählte Buchungen in Tabelle übernehmen</span>';
+    }
+
+    const rawItems = res[state.bankCompareTab] || [];
+    const q = state.bankCompareSearch;
+    const filtered = q
+      ? rawItems.filter(item => {
+          const r = item.row || {};
+          const m = item.member || {};
+          const hay = [
+            r.partnerName, r.iban, r.mandateRef, r.buchungstext, r.verwendungszweck, r.buchungstag,
+            m.firstName, m.lastName, m.childName, m.mandateRef, m.iban, m.email
+          ].filter(Boolean).join(' ').toLowerCase();
+          return hay.includes(q);
+        })
+      : rawItems;
+
+    el.bankCompareList.innerHTML = '';
+    if (filtered.length === 0) {
+      el.bankCompareList.innerHTML = '<div class="p-6 text-center text-slate-500">Keine Einträge in dieser Kategorie.</div>';
+      return;
+    }
+
+    const renderWarnings = (warnings) => {
+      if (!warnings || warnings.length === 0) return '';
+      return `<div class="flex flex-wrap gap-1 mt-1">${warnings.map(w => `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">⚠️ ${escapeHtml(w)}</span>`).join('')}</div>`;
+    };
+
+    filtered.forEach(item => {
+      const div = document.createElement('div');
+      div.className = 'p-3.5 hover:bg-slate-50 space-y-1.5';
+
+      if (state.bankCompareTab === 'NEW_IN_BANK') {
+        const r = item.row;
+        const m = item.member;
+        const isChecked = state.bankCompareSelectedKeys.has(item.key);
+        const startYM = state.bankCompareStartMonths[item.key] || r.bookingYM;
+        const periodLabel = formatPeriodAscii(startYM);
+        const nextDueYM = addMonthsYM(startYM, 12);
+
+        div.innerHTML = `
+          <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <label class="flex items-start gap-3 cursor-pointer flex-1 min-w-0">
+              <input type="checkbox" class="bc-new-checkbox mt-0.5 rounded border-slate-300 text-[#1B4D3E]" data-key="${escapeHtml(item.key)}" ${isChecked ? 'checked' : ''} />
+              <div class="min-w-0 space-y-0.5">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-bold text-slate-900">${escapeHtml(m.lastName)}, ${escapeHtml(m.firstName)}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-900">⚡ Treffer über ${escapeHtml(item.matchBy)}</span>
+                  <span class="font-extrabold text-emerald-800">+${formatCurrency(r.amount)}</span>
+                </div>
+                <div class="text-[11px] text-slate-600">
+                  Skatbank: <strong>${escapeHtml(r.buchungstag)}</strong> · ${escapeHtml(r.buchungstext || 'Buchung')} · Bank-Mandat: <span class="font-mono">${escapeHtml(r.mandateRef || '–')}</span>
+                </div>
+                <div class="text-[10px] text-slate-500 truncate" title="${escapeHtml(r.verwendungszweck)}">${escapeHtml(r.verwendungszweck || '')}</div>
+                ${renderWarnings(item.warnings)}
+              </div>
+            </label>
+            <div class="flex flex-col sm:items-end gap-1 shrink-0 pl-6 sm:pl-0">
+              <div class="flex items-center gap-1.5">
+                <label class="text-[10px] text-slate-500 font-semibold">Start:</label>
+                <input type="month" class="bc-start-month-input px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white" data-key="${escapeHtml(item.key)}" value="${escapeHtml(startYM)}" />
+              </div>
+              <div class="text-[10px] text-slate-500">Zeitraum: <strong>${escapeHtml(periodLabel)}</strong> · Nächster: <strong>${escapeHtml(formatYMShort(nextDueYM))}</strong></div>
+            </div>
+          </div>
+        `;
+
+        const cb = div.querySelector('.bc-new-checkbox');
+        if (cb) {
+          cb.addEventListener('change', (e) => {
+            if (e.target.checked) state.bankCompareSelectedKeys.add(item.key);
+            else state.bankCompareSelectedKeys.delete(item.key);
+            renderBankCompareResults();
+          });
+        }
+        const mo = div.querySelector('.bc-start-month-input');
+        if (mo) {
+          mo.addEventListener('change', (e) => {
+            const val = normalizeYearMonth(e.target.value);
+            if (!val) return;
+            state.bankCompareStartMonths[item.key] = val;
+            renderBankCompareResults();
+          });
+        }
+      } else if (state.bankCompareTab === 'MATCHED_OK') {
+        const r = item.row;
+        const m = item.member;
+        const nextDueYM = getMemberNextDueMonth(m);
+        const coveredUntil = addMonthsYM(nextDueYM, -1);
+        div.innerHTML = `
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0 space-y-0.5">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-bold text-slate-900">${escapeHtml(m.lastName)}, ${escapeHtml(m.firstName)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900">✅ Abgeglichen (${escapeHtml(item.matchBy)})</span>
+                <span class="font-bold text-[#1B4D3E]">+${formatCurrency(r.amount)}</span>
+              </div>
+              <div class="text-[11px] text-slate-600">
+                Skatbank: <strong>${escapeHtml(r.buchungstag)}</strong> · DB-Status: Bezahlt bis <strong>${escapeHtml(formatYMShort(coveredUntil))}</strong> (Nächster: ${escapeHtml(formatYMShort(nextDueYM))})
+              </div>
+              <div class="text-[10px] text-slate-500 truncate" title="${escapeHtml(r.verwendungszweck)}">${escapeHtml(r.verwendungszweck || '')}</div>
+              ${renderWarnings(item.warnings)}
+            </div>
+          </div>
+        `;
+      } else if (state.bankCompareTab === 'CHARGEBACK') {
+        const r = item.row;
+        const m = item.member;
+        div.innerHTML = `
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="min-w-0 space-y-0.5">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-bold text-rose-900">${escapeHtml(m ? `${m.lastName}, ${m.firstName}` : (r.partnerName || 'Unbekannt'))}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-900">🚨 Rücklastschrift / Storno</span>
+                <span class="font-extrabold text-rose-700">${formatCurrency(r.amount)}</span>
+              </div>
+              <div class="text-[11px] text-slate-600">
+                Skatbank: <strong>${escapeHtml(r.buchungstag)}</strong> · ${escapeHtml(r.buchungstext || '')} · Mandat: <span class="font-mono">${escapeHtml(r.mandateRef || (m && m.mandateRef) || '–')}</span>
+              </div>
+              <div class="text-[10px] text-slate-500">${escapeHtml(r.verwendungszweck || '')}</div>
+            </div>
+            ${m ? `<button type="button" class="bc-open-manual-btn shrink-0 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 text-[11px] font-bold" data-member-id="${escapeHtml(m.id)}">✏️ Buchung prüfen / zurücksetzen</button>` : ''}
+          </div>
+        `;
+      } else if (state.bankCompareTab === 'UNMATCHED') {
+        const r = item.row;
+        const isChecked = state.bankCompareUnmatchedSelectedKeys.has(item.key);
+        const startYM = state.bankCompareUnmatchedStartMonths[item.key] || r.bookingYM;
+        const periodLabel = formatPeriodAscii(startYM);
+        const nextDueYM = addMonthsYM(startYM, 12);
+        const parsedName = splitBankPartnerName(r.partnerName);
+
+        div.innerHTML = `
+          <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <label class="flex items-start gap-3 cursor-pointer flex-1 min-w-0">
+              <input type="checkbox" class="bc-unmatched-checkbox mt-0.5 rounded border-slate-300 text-purple-700" data-key="${escapeHtml(item.key)}" ${isChecked ? 'checked' : ''} />
+              <div class="min-w-0 space-y-0.5">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-bold text-slate-900">${escapeHtml(r.partnerName || 'Ohne Beteiligten')}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">❓ Nicht in DB (Mitglied / Spende?)</span>
+                  <span class="font-extrabold text-emerald-800">+${formatCurrency(r.amount)}</span>
+                </div>
+                <div class="text-[11px] text-slate-600">
+                  Skatbank: <strong>${escapeHtml(r.buchungstag)}</strong> · ${escapeHtml(r.buchungstext || '–')} · IBAN: <span class="font-mono">${escapeHtml(r.iban ? maskIban(r.iban) : '–')}</span> · Mandat: <span class="font-mono">${escapeHtml(r.mandateRef || 'wird erzeugt')}</span>
+                </div>
+                <div class="text-[10px] text-slate-500">Vorschlag Name: <strong>${escapeHtml(parsedName.firstName)} ${escapeHtml(parsedName.lastName)}</strong> · ${escapeHtml(r.verwendungszweck || '')}</div>
+              </div>
+            </label>
+            <div class="flex flex-col sm:items-end gap-1.5 shrink-0 pl-6 sm:pl-0">
+              <div class="flex items-center gap-1.5">
+                <label class="text-[10px] text-slate-500 font-semibold">Start:</label>
+                <input type="month" class="bc-unmatched-start-input px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white" data-key="${escapeHtml(item.key)}" value="${escapeHtml(startYM)}" />
+              </div>
+              <div class="text-[10px] text-slate-500">Zeitraum: <strong>${escapeHtml(periodLabel)}</strong> · Nächster: <strong>${escapeHtml(formatYMShort(nextDueYM))}</strong></div>
+              <button type="button" class="bc-create-single-btn px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-300 text-[11px] font-bold transition-colors" data-key="${escapeHtml(item.key)}">
+                📝 Mit PDF &amp; Daten anlegen
+              </button>
+            </div>
+          </div>
+        `;
+
+        const ucb = div.querySelector('.bc-unmatched-checkbox');
+        if (ucb) {
+          ucb.addEventListener('change', (e) => {
+            if (e.target.checked) state.bankCompareUnmatchedSelectedKeys.add(item.key);
+            else state.bankCompareUnmatchedSelectedKeys.delete(item.key);
+            renderBankCompareResults();
+          });
+        }
+        const umo = div.querySelector('.bc-unmatched-start-input');
+        if (umo) {
+          umo.addEventListener('change', (e) => {
+            const val = normalizeYearMonth(e.target.value);
+            if (!val) return;
+            state.bankCompareUnmatchedStartMonths[item.key] = val;
+            renderBankCompareResults();
+          });
+        }
+        const singleBtn = div.querySelector('.bc-create-single-btn');
+        if (singleBtn) {
+          singleBtn.addEventListener('click', () => {
+            const chosenYM = state.bankCompareUnmatchedStartMonths[item.key] || r.bookingYM;
+            state.bankCompareReturnAfterPaperSave = true;
+            closeBankCompareModal();
+            openPaperScanModalFromBankRow(r, chosenYM);
+          });
+        }
+      } else if (state.bankCompareTab === 'EXPENSES') {
+        const r = item.row;
+        div.innerHTML = `
+          <div class="space-y-0.5">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-bold text-slate-900">${escapeHtml(r.partnerName || 'Ohne Beteiligten')}</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">
+                💸 Ausgabe
+              </span>
+              <span class="font-extrabold text-slate-700">${formatCurrency(r.amount)}</span>
+            </div>
+            <div class="text-[11px] text-slate-600">
+              Skatbank: <strong>${escapeHtml(r.buchungstag)}</strong> · ${escapeHtml(r.buchungstext || '–')} · IBAN: <span class="font-mono">${escapeHtml(r.iban ? maskIban(r.iban) : '–')}</span>
+            </div>
+            <div class="text-[10px] text-slate-500">${escapeHtml(r.verwendungszweck || '')}</div>
+          </div>
+        `;
+      } else if (state.bankCompareTab === 'MISSING_IN_BANK') {
+        const m = item.member;
+        const nextDueYM = getMemberNextDueMonth(m);
+        const coveredUntil = addMonthsYM(nextDueYM, -1);
+        div.innerHTML = `
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="min-w-0 space-y-0.5">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-bold text-slate-900">${escapeHtml(m.lastName)}, ${escapeHtml(m.firstName)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">🔍 In DB bezahlt, nicht in dieser CSV</span>
+                <span class="font-bold text-[#1B4D3E]">${formatCurrency(m.fee || 24)}</span>
+              </div>
+              <div class="text-[11px] text-slate-600">
+                Bezahlt bis <strong>${escapeHtml(formatYMShort(coveredUntil))}</strong> · Nächster Einzug: <strong>${escapeHtml(formatYMShort(nextDueYM))}</strong> · Mandat: <span class="font-mono">${escapeHtml(m.mandateRef || m.id)}</span>
+              </div>
+              <div class="text-[10px] text-slate-400">Hinweis: Falls die Abbuchung in einem anderen Zeitraum/Auszug lag, ist das normal.</div>
+            </div>
+            <button type="button" class="bc-open-manual-btn shrink-0 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-[11px] font-semibold" data-member-id="${escapeHtml(m.id)}">
+              ✏️ Buchung anpassen
+            </button>
+          </div>
+        `;
+      }
+
+      const openManualBtn = div.querySelector('.bc-open-manual-btn');
+      if (openManualBtn) {
+        openManualBtn.addEventListener('click', () => {
+          const mid = openManualBtn.getAttribute('data-member-id');
+          if (mid) {
+            closeBankCompareModal();
+            openManualBookingsModal(mid);
+          }
+        });
+      }
+
+      el.bankCompareList.appendChild(div);
+    });
+  }
+
+  async function handleApplyBankCompareMatches() {
+    const res = state.bankCompareResult;
+    if (!res) return;
+
+    const selectedItems = res.NEW_IN_BANK.filter(item => state.bankCompareSelectedKeys.has(item.key));
+    if (selectedItems.length === 0) {
+      alert('Bitte wählen Sie mindestens eine Buchung zum Übernehmen aus.');
+      return;
+    }
+
+    const archiveCsv = Boolean(el.bankCompareArchiveCsvCheck && el.bankCompareArchiveCsvCheck.checked);
+    const execYear = (res.maxDateIso ? res.maxDateIso.slice(0, 4) : '') || CURRENT_YEAR;
+
+    const prepared = selectedItems.map(item => {
+      const m = item.member;
+      const r = item.row;
+      const startYM = normalizeYearMonth(state.bankCompareStartMonths[item.key]) || r.bookingYM;
+      const periodLabel = formatPeriodAscii(startYM);
+      const nextDueMonth = addMonthsYM(startYM, 12);
+      const existingPaid = Array.isArray(m.paidYears)
+        ? m.paidYears.map(s => String(s || '').trim()).filter(Boolean)
+        : [];
+      const newPaidYears = existingPaid.includes(periodLabel) ? existingPaid : [...existingPaid, periodLabel];
+      const noteAddition = `Laut Skatbank-Auszug gebucht am ${r.buchungstag} (${periodLabel})`;
+      return {
+        member: m,
+        row: r,
+        periodLabel,
+        nextDueMonth,
+        paidYears: newPaidYears,
+        noteAddition
+      };
+    });
+
+    const updates = prepared.map(p => ({
+      rowNumber: p.member.rowNumber,
+      mandateRef: p.member.mandateRef || p.member.id,
+      email: p.member.email || '',
+      lastName: p.member.lastName || '',
+      firstName: p.member.firstName || '',
+      fee: parseFloat(p.row.amount || p.member.fee || 24).toFixed(2),
+      paidYears: p.paidYears.join(', '),
+      nextDueMonth: p.nextDueMonth,
+      actionType: 'bank_csv_matched',
+      periodLabel: p.periodLabel,
+      noteAddition: p.noteAddition
+    }));
+
+    const totalSum = prepared.reduce((sum, p) => sum + parseFloat(p.row.amount || 0), 0).toFixed(2);
+    const csvLines = ['Mandatsreferenz;Nachname;Vorname;Betrag_EUR;Aktion;Zeitraum;Naechster_Einzug;Buchungsdatum_Bank;Hinweis'];
+    prepared.forEach((p, idx) => {
+      const u = updates[idx];
+      csvLines.push(`${u.mandateRef};${u.lastName};${u.firstName};${u.fee};${u.actionType};${u.periodLabel};${u.nextDueMonth};${p.row.bookingDateIso};${u.noteAddition}`);
+    });
+
+    const origBtnHtml = el.applyBankCompareMatchesBtn ? el.applyBankCompareMatchesBtn.innerHTML : '';
+    if (el.applyBankCompareMatchesBtn) {
+      el.applyBankCompareMatchesBtn.disabled = true;
+      el.applyBankCompareMatchesBtn.innerHTML = '<span>⏳ Übernehme Buchungen in Google Sheet...</span>';
+    }
+
+    try {
+      if (!state.isDemoMode) {
+        try {
+          await callBackendApi({
+            action: 'saveManualBankBookings',
+            updates: updates,
+            archiveCsv: archiveCsv,
+            executionYear: execYear,
+            csvSummary: csvLines.join('\r\n'),
+            memberCount: updates.length,
+            totalSum: totalSum
+          });
+        } catch (batchErr) {
+          if (String(batchErr && batchErr.message || '').includes('Unbekannte Aktion')) {
+            for (let i = 0; i < prepared.length; i++) {
+              const p = prepared[i];
+              await callBackendApi({
+                action: 'updateOrCancelMember',
+                rowNumber: p.member.rowNumber,
+                originalEmail: p.member.email || '',
+                originalMandateRef: p.member.mandateRef || '',
+                email: p.member.email || '',
+                mandateRef: p.member.mandateRef || p.member.id,
+                paidYears: p.paidYears.join(', '),
+                nextDueMonth: p.nextDueMonth,
+                noteAddition: p.noteAddition,
+                isCancellation: false
+              });
+            }
+          } else {
+            throw batchErr;
+          }
+        }
+      }
+
+      prepared.forEach(p => {
+        p.member.paidYears = [...p.paidYears];
+        p.member.nextDueMonth = p.nextDueMonth;
+        if (!String(p.member.notes || '').includes(p.noteAddition)) {
+          p.member.notes = p.member.notes ? `${p.member.notes} · ${p.noteAddition}` : p.noteAddition;
+        }
+      });
+
+      saveDemoState();
+      renderAll();
+      if (state.bankCompareLastParsed) {
+        applyParsedSkatbankData(state.bankCompareLastParsed, state.bankCompareLastFileName || 'Skatbank.csv', false);
+      }
+      showToast(`${prepared.length} Buchung${prepared.length === 1 ? '' : 'en'} aus dem Skatbank-Auszug in die Datenbank übernommen!`, 'success');
+    } catch (err) {
+      alert('Fehler beim Übernehmen der Buchungen: ' + err.message);
+    } finally {
+      if (el.applyBankCompareMatchesBtn) {
+        el.applyBankCompareMatchesBtn.disabled = false;
+        el.applyBankCompareMatchesBtn.innerHTML = origBtnHtml;
+      }
+      renderBankCompareResults();
+    }
+  }
+
+  function openPaperScanModalFromBankRow(row, startYMOverride) {
+    if (!row) return;
+    openPaperScanModal();
+
+    const parsedName = splitBankPartnerName(row.partnerName);
+    const startYM = normalizeYearMonth(startYMOverride) || row.bookingYM || getCurrentYM();
+    const periodLabel = formatPeriodAscii(startYM);
+    const nextDueYM = addMonthsYM(startYM, 12);
+    const cleanBankIban = cleanIban(row.iban);
+    const feeVal = (Number.isFinite(row.amount) && row.amount > 0) ? row.amount.toFixed(2) : '24.00';
+
+    if (el.paperFirstName) el.paperFirstName.value = parsedName.firstName;
+    if (el.paperLastName) el.paperLastName.value = parsedName.lastName;
+    if (el.paperAccountHolder) el.paperAccountHolder.value = parsedName.accountHolder;
+    if (el.paperIban) el.paperIban.value = cleanBankIban;
+    if (el.paperBic) el.paperBic.value = row.bic || '';
+    if (el.paperFee) el.paperFee.value = feeVal;
+    if (el.paperEntryDate && row.bookingDateIso) el.paperEntryDate.value = row.bookingDateIso;
+    if (el.paperPaidYears) el.paperPaidYears.value = periodLabel;
+    if (el.paperNextDueMonth) el.paperNextDueMonth.value = nextDueYM;
+    state.paperNextDueManuallyEdited = true;
+
+    if (el.paperMandateRef && row.mandateRef) {
+      el.paperMandateRef.value = row.mandateRef;
+      state.paperMandateManuallyEdited = true;
+    }
+
+    if (el.paperNotes) {
+      el.paperNotes.value = `Aus Skatbank-Auszug am ${row.buchungstag} (${periodLabel}) angelegt · PDF & Kontaktdaten ergänzt`;
+    }
+
+    handlePaperIbanInput();
+    showToast('Bankdaten übernommen! Bitte jetzt das PDF anhängen und E-Mail/Adresse/Kind ergänzen.', 'info');
+  }
+
+  async function handleCreateUnmatchedMembers() {
+    const res = state.bankCompareResult;
+    if (!res) return;
+
+    const selectedItems = res.UNMATCHED.filter(item => state.bankCompareUnmatchedSelectedKeys.has(item.key));
+    if (selectedItems.length === 0) {
+      alert('Bitte wählen Sie mindestens eine Buchung zum Anlegen aus.');
+      return;
+    }
+
+    const origBtnHtml = el.createUnmatchedMembersBtn ? el.createUnmatchedMembersBtn.innerHTML : '';
+    if (el.createUnmatchedMembersBtn) {
+      el.createUnmatchedMembersBtn.disabled = true;
+      el.createUnmatchedMembersBtn.innerHTML = `<span>⏳ Lege ${selectedItems.length} Mitglied${selectedItems.length === 1 ? '' : 'er'} an...</span>`;
+    }
+
+    let createdCount = 0;
+    try {
+      for (let i = 0; i < selectedItems.length; i++) {
+        const item = selectedItems[i];
+        const r = item.row;
+        const parsedName = splitBankPartnerName(r.partnerName);
+        const startYM = normalizeYearMonth(state.bankCompareUnmatchedStartMonths[item.key]) || r.bookingYM || getCurrentYM();
+        const periodLabel = formatPeriodAscii(startYM);
+        const nextDueMonth = addMonthsYM(startYM, 12);
+        const entryDate = r.bookingDateIso || new Date().toISOString().split('T')[0];
+        const feeVal = (Number.isFinite(r.amount) && r.amount > 0) ? r.amount.toFixed(2) : '24.00';
+        const mandateRefVal = r.mandateRef || generateMandateRef(entryDate.slice(0, 4));
+        const cleanBankIban = cleanIban(r.iban);
+        const noteText = `Aus Skatbank-Auszug am ${r.buchungstag} (${periodLabel}) angelegt · PDF & Kontaktdaten bitte ergänzen`;
+
+        if (!state.isDemoMode) {
+          await callBackendApi({
+            action: 'createPaperMember',
+            firstName: parsedName.firstName,
+            lastName: parsedName.lastName,
+            email: '',
+            phone: '',
+            street: '',
+            zip: '',
+            city: '',
+            childName: '',
+            childGroup: '',
+            fee: feeVal,
+            accountHolder: parsedName.accountHolder,
+            iban: cleanBankIban,
+            bic: r.bic || '',
+            bankName: '',
+            mandateRef: mandateRefVal,
+            nextDueMonth: nextDueMonth,
+            isOldMember: false,
+            status: 'Neu eingegangen',
+            entryDate: entryDate,
+            collectedYears: periodLabel,
+            notes: noteText,
+            newsletter: false,
+            volunteerActions: false,
+            emailNotifications: true,
+            fileBase64: '',
+            mimeType: 'application/pdf'
+          });
+        } else {
+          state.members.unshift({
+            id: mandateRefVal,
+            rowNumber: state.members.length + 2,
+            entryDate: entryDate,
+            status: 'Neu eingegangen',
+            lastName: parsedName.lastName,
+            firstName: parsedName.firstName,
+            email: '',
+            phone: '',
+            address: '',
+            city: '',
+            birthDate: '–',
+            childName: '',
+            childGroup: '',
+            fee: feeVal,
+            accountHolder: parsedName.accountHolder,
+            iban: cleanBankIban,
+            bic: r.bic || '',
+            bankName: '',
+            pdfStatus: 'Wartet auf Scan',
+            matchedPdfName: null,
+            matchedPdfUrl: null,
+            mandateRef: mandateRefVal,
+            paidYears: [periodLabel],
+            nextDueMonth: nextDueMonth,
+            newsletter: false,
+            volunteerActions: false,
+            emailNotifications: true,
+            notes: noteText
+          });
+        }
+        createdCount++;
+      }
+
+      if (!state.isDemoMode) {
+        await fetchMembers({ silent: true });
+      } else {
+        saveDemoState();
+        renderAll();
+      }
+
+      if (state.bankCompareLastParsed) {
+        applyParsedSkatbankData(state.bankCompareLastParsed, state.bankCompareLastFileName || 'Skatbank.csv', false);
+      }
+
+      showToast(`${createdCount} neue${createdCount === 1 ? 's Mitglied' : ' Mitglieder'} angelegt! Unter „🔔 Neue Anträge“ können Sie nun PDFs & Kontaktdaten ergänzen.`, 'success');
+    } catch (err) {
+      alert(`Fehler beim Anlegen (${createdCount} bereits erstellt): ` + err.message);
+    } finally {
+      if (el.createUnmatchedMembersBtn) {
+        el.createUnmatchedMembersBtn.disabled = false;
+        el.createUnmatchedMembersBtn.innerHTML = origBtnHtml;
+      }
+      renderBankCompareResults();
+    }
+  }
+
+  function handleDownloadBankCompareReport() {
+    const res = state.bankCompareResult;
+    if (!res) return;
+    const escCsv = (v) => `"${String(v || '').replace(/"/g, '""')}"`;
+    const lines = ['Kategorie;Buchungstag;Betrag_EUR;Bank_Name;Bank_IBAN;Bank_Mandat;DB_Mitglied;DB_Mandat;DB_Beitrag;Zuordnung;Hinweise;Verwendungszweck'];
+
+    const addBankEntry = (cat, item) => {
+      const r = item.row;
+      const m = item.member;
+      lines.push([
+        cat,
+        r.buchungstag,
+        r.amount.toFixed(2).replace('.', ','),
+        r.partnerName,
+        r.iban,
+        r.mandateRef,
+        m ? `${m.lastName}, ${m.firstName}` : '',
+        m ? (m.mandateRef || m.id) : '',
+        m ? parseFloat(m.fee || 24).toFixed(2).replace('.', ',') : '',
+        item.matchBy || '',
+        (item.warnings || []).join(' | '),
+        r.verwendungszweck
+      ].map(escCsv).join(';'));
+    };
+
+    res.NEW_IN_BANK.forEach(i => addBankEntry('NEU_AUF_AUSZUG', i));
+    res.MATCHED_OK.forEach(i => addBankEntry('ABGEGLICHEN', i));
+    res.CHARGEBACK.forEach(i => addBankEntry('RUECKLASTSCHRIFT', i));
+    res.UNMATCHED.forEach(i => addBankEntry('UNBEKANNT_SPENDE', i));
+    res.EXPENSES.forEach(i => addBankEntry('AUSGABE', i));
+    res.MISSING_IN_BANK.forEach(i => {
+      const m = i.member;
+      lines.push([
+        'NICHT_IM_AUSZUG',
+        '',
+        '',
+        '',
+        cleanIban(m.iban),
+        '',
+        `${m.lastName}, ${m.firstName}`,
+        m.mandateRef || m.id,
+        parseFloat(m.fee || 24).toFixed(2).replace('.', ','),
+        '',
+        `Bezahlt bis ${formatYMShort(addMonthsYM(getMemberNextDueMonth(m), -1))}`,
+        ''
+      ].map(escCsv).join(';'));
+    });
+
+    const dateIso = new Date().toISOString().slice(0, 10);
+    const csvContent = '\uFEFF' + lines.join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${dateIso}_Skatbank_Auszug_Abgleichbericht.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('Vergleichsbericht als CSV heruntergeladen!', 'success');
+  }
+
+  /**
    * Liest die 3 Einwilligungs-Checkboxen (Spalten U–W) aus dem Mitgliedsobjekt
    * und nutzt bei älteren Einträgen automatisch die Text-Marker aus Notizen (Spalte R) als Fallback.
    */
@@ -2766,6 +3939,9 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     el.editChildGroup.value = member.childGroup || '';
     el.editFee.value = parseFloat(member.fee || 24).toFixed(2);
     el.editEmail.value = member.email || '';
+    if (el.editPhone) el.editPhone.value = member.phone || '';
+    if (el.editAddress) el.editAddress.value = member.address || '';
+    if (el.editCity) el.editCity.value = member.city || '';
     el.editIban.value = member.iban || '';
     if (el.editMandateRef) el.editMandateRef.value = member.mandateRef || '';
     if (el.editNextDueMonth) el.editNextDueMonth.value = getMemberNextDueMonth(member);
@@ -2870,6 +4046,9 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
           childName: el.editChildName.value.trim(),
           childGroup: el.editChildGroup.value.trim(),
           fee: el.editFee.value,
+          phone: el.editPhone ? el.editPhone.value.trim() : member.phone,
+          address: el.editAddress ? el.editAddress.value.trim() : member.address,
+          city: el.editCity ? el.editCity.value.trim() : member.city,
           iban: newIban,
           mandateRef: newMandateRef || (member.mandateRef || member.id),
           nextDueMonth: newNextDueMonth,
@@ -2893,6 +4072,9 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
       member.childGroup = el.editChildGroup.value.trim();
       member.fee = parseFloat(el.editFee.value || 24).toFixed(2);
       member.email = el.editEmail.value.trim();
+      if (el.editPhone) member.phone = el.editPhone.value.trim();
+      if (el.editAddress) member.address = el.editAddress.value.trim();
+      if (el.editCity) member.city = el.editCity.value.trim();
       member.iban = newIban;
       if (newMandateRef) member.mandateRef = newMandateRef;
       if (newNextDueMonth) member.nextDueMonth = newNextDueMonth;
@@ -3093,6 +4275,7 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
   function closePaperScanModal() {
     if (el.paperScanModal) el.paperScanModal.classList.add('hidden');
     state.paperFile = null;
+    state.bankCompareReturnAfterPaperSave = false;
   }
 
   function updatePaperTypeUI() {
@@ -3454,8 +4637,13 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
         renderAll();
       }
 
+      const shouldReturnToCompare = Boolean(state.bankCompareReturnAfterPaperSave);
       closePaperScanModal();
       showToast(`Papierantrag erfolgreich erfasst! Mandat: ${createdMandateRef}${savedFileName ? ' · PDF im Drive archiviert' : ''}`, 'success');
+      if (shouldReturnToCompare && state.bankCompareLastParsed) {
+        applyParsedSkatbankData(state.bankCompareLastParsed, state.bankCompareLastFileName || 'Skatbank.csv', false);
+        if (el.bankCompareModal) el.bankCompareModal.classList.remove('hidden');
+      }
     } catch (err) {
       alert('Fehler beim Speichern des Papierantrags: ' + err.message);
     } finally {
@@ -3744,6 +4932,100 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     }
     if (el.saveManualBookingsBtn) {
       el.saveManualBookingsBtn.addEventListener('click', handleSaveManualBookings);
+    }
+
+    // Skatbank CSV Compare Modal
+    if (el.openBankCompareModalBtn) el.openBankCompareModalBtn.addEventListener('click', openBankCompareModal);
+    if (el.closeBankCompareModalBtn) el.closeBankCompareModalBtn.addEventListener('click', closeBankCompareModal);
+    if (el.cancelBankCompareModalBtn) el.cancelBankCompareModalBtn.addEventListener('click', closeBankCompareModal);
+    if (el.bankCompareSelectFileBtn) {
+      el.bankCompareSelectFileBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (el.bankCompareFileInput) el.bankCompareFileInput.click();
+      });
+    }
+    if (el.bankCompareDropzone) {
+      el.bankCompareDropzone.addEventListener('click', () => {
+        if (el.bankCompareFileInput) el.bankCompareFileInput.click();
+      });
+      ['dragenter', 'dragover'].forEach(evName => {
+        el.bankCompareDropzone.addEventListener(evName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          el.bankCompareDropzone.classList.add('border-[#1B4D3E]', 'bg-emerald-50/40');
+        });
+      });
+      ['dragleave', 'drop'].forEach(evName => {
+        el.bankCompareDropzone.addEventListener(evName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          el.bankCompareDropzone.classList.remove('border-[#1B4D3E]', 'bg-emerald-50/40');
+        });
+      });
+      el.bankCompareDropzone.addEventListener('drop', (e) => {
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+          handleBankCompareFile(e.dataTransfer.files[0]);
+        }
+      });
+    }
+    if (el.bankCompareFileInput) {
+      el.bankCompareFileInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) {
+          handleBankCompareFile(e.target.files[0]);
+        }
+      });
+    }
+    if (el.bankCompareResetBtn) {
+      el.bankCompareResetBtn.addEventListener('click', resetBankCompareState);
+    }
+    if (el.bankCompareTabs) {
+      el.bankCompareTabs.querySelectorAll('.bc-tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.bankCompareTab = btn.getAttribute('data-bc-tab') || 'NEW_IN_BANK';
+          renderBankCompareResults();
+        });
+      });
+    }
+    if (el.bankCompareSearchInput) {
+      el.bankCompareSearchInput.addEventListener('input', (e) => {
+        state.bankCompareSearch = e.target.value.toLowerCase().trim();
+        renderBankCompareResults();
+      });
+    }
+    if (el.bcSelectAllNewBtn) {
+      el.bcSelectAllNewBtn.addEventListener('click', () => {
+        const res = state.bankCompareResult;
+        if (!res) return;
+        if (state.bankCompareTab === 'UNMATCHED') {
+          res.UNMATCHED.forEach(item => {
+            state.bankCompareUnmatchedSelectedKeys.add(item.key);
+          });
+        } else {
+          res.NEW_IN_BANK.forEach(item => {
+            if (item.member.status !== 'Gekündigt') state.bankCompareSelectedKeys.add(item.key);
+          });
+        }
+        renderBankCompareResults();
+      });
+    }
+    if (el.bcDeselectAllNewBtn) {
+      el.bcDeselectAllNewBtn.addEventListener('click', () => {
+        if (state.bankCompareTab === 'UNMATCHED') {
+          state.bankCompareUnmatchedSelectedKeys.clear();
+        } else {
+          state.bankCompareSelectedKeys.clear();
+        }
+        renderBankCompareResults();
+      });
+    }
+    if (el.createUnmatchedMembersBtn) {
+      el.createUnmatchedMembersBtn.addEventListener('click', handleCreateUnmatchedMembers);
+    }
+    if (el.applyBankCompareMatchesBtn) {
+      el.applyBankCompareMatchesBtn.addEventListener('click', handleApplyBankCompareMatches);
+    }
+    if (el.downloadBankCompareReportBtn) {
+      el.downloadBankCompareReportBtn.addEventListener('click', handleDownloadBankCompareReport);
     }
 
     // Manage Member Modal

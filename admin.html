@@ -242,6 +242,13 @@
                   <span class="block text-[11px] text-slate-500">Offizieller DIN-A4 Blanko-Mitgliedsantrag</span>
                 </span>
               </button>
+              <button type="button" id="menuOpenDonationReceiptBtn" role="menuitem" class="w-full flex items-start gap-3 px-3 py-2 rounded-xl hover:bg-emerald-50 text-left transition-colors">
+                <span class="text-base leading-none mt-0.5 shrink-0">🧾</span>
+                <span class="min-w-0">
+                  <span class="block text-xs font-bold text-slate-800">Spendenquittung erstellen</span>
+                  <span class="block text-[11px] text-slate-500">Amtliche Zuwendungsbestätigung (§ 10b EStG / BMF)</span>
+                </span>
+              </button>
               <button type="button" id="openFoldersModalBtn" role="menuitem" class="w-full flex items-start gap-3 px-3 py-2 rounded-xl hover:bg-slate-100 text-left transition-colors">
                 <span class="text-base leading-none mt-0.5 shrink-0">📁</span>
                 <span class="min-w-0">
@@ -389,6 +396,14 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button type="button" id="openDonationReceiptModalBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-300 text-xs font-bold shadow-2xs transition-colors">
+            <span>🧾</span>
+            <span>Spendenquittung</span>
+          </button>
+          <button type="button" id="openBankCompareModalBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 text-xs font-bold shadow-2xs transition-colors">
+            <span>📊</span>
+            <span>Auszug abgleichen (CSV)</span>
+          </button>
           <button type="button" id="openManualBookingsModalBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs font-bold shadow-2xs transition-colors">
             <span>💳</span>
             <span>Manuelle Bankbuchungen</span>
@@ -754,6 +769,119 @@
   </div>
 
   <!-- ========================================================================= -->
+  <!-- MODAL 2c: SKATBANK-KONTOAUSZUG (CSV) MIT DATENBANK ABGLEICHEN             -->
+  <!-- ========================================================================= -->
+  <div id="bankCompareModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-4xl w-full border border-slate-200 shadow-2xl overflow-hidden">
+      <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold text-slate-900">📊 Skatbank-Kontoauszug (CSV) mit Datenbank abgleichen</h3>
+          <p class="text-xs text-slate-500">Vergleicht Buchungen aus dem Skatbank-Export automatisch mit Mandatsreferenz, IBAN, Name und Zahlungsstatus</p>
+        </div>
+        <button id="closeBankCompareModalBtn" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg">✕</button>
+      </div>
+
+      <div class="px-6 py-3 bg-sky-50 border-b border-sky-200 text-xs text-sky-950 flex items-start gap-2.5">
+        <span class="font-bold">🔒</span>
+        <div>
+          <strong>100 % lokal im Browser:</strong> Die Skatbank-CSV wird nur auf Ihrem Gerät ausgewertet. Erst wenn Sie unten auf <em>„Ausgewählte Buchungen übernehmen“</em> klicken, werden die markierten Mitglieder in der Google-Tabelle aktualisiert.
+        </div>
+      </div>
+
+      <div class="p-6 space-y-4 text-xs">
+        <input type="file" id="bankCompareFileInput" accept=".csv,text/csv,text/plain" class="hidden" />
+
+        <!-- CSV Dropzone -->
+        <div id="bankCompareDropzone" class="border-2 border-dashed border-slate-300 rounded-xl p-5 bg-slate-50 text-center cursor-pointer hover:border-[#1B4D3E] transition-colors space-y-2">
+          <div class="text-2xl">📄</div>
+          <div class="font-bold text-slate-800">Skatbank-Umsatzexport (.csv) hierher ziehen oder auswählen</div>
+          <p class="text-[11px] text-slate-500">Unterstützt das offizielle Semikolon-Format der Deutschen Skatbank (<code>Buchungstag;...;Betrag;...;Mandatsreferenz</code>)</p>
+          <div>
+            <button type="button" id="bankCompareSelectFileBtn" class="mt-1 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-bold shadow-2xs transition-colors">
+              📁 Skatbank-CSV auswählen oder hierher ziehen
+            </button>
+          </div>
+        </div>
+
+        <!-- Loaded File Meta Bar -->
+        <div id="bankCompareFileMeta" class="hidden bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div id="bankCompareFileMetaText" class="text-xs text-slate-700 font-medium"></div>
+          <button type="button" id="bankCompareResetBtn" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-semibold transition-colors">
+            🔄 Andere CSV wählen
+          </button>
+        </div>
+
+        <!-- Results Area -->
+        <div id="bankCompareResultsArea" class="hidden space-y-4">
+          <div id="bankCompareTabs" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            <button type="button" data-bc-tab="NEW_IN_BANK" class="bc-tab-btn p-2.5 rounded-xl border border-[#1B4D3E] bg-[#1B4D3E] text-white text-left transition-colors">
+              <div class="text-[10px] font-semibold opacity-90">⚡ Neu auf Auszug</div>
+              <div id="bcCountNew" class="text-lg font-extrabold mt-0.5">0</div>
+            </button>
+            <button type="button" data-bc-tab="MATCHED_OK" class="bc-tab-btn p-2.5 rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-800 text-left transition-colors">
+              <div class="text-[10px] font-semibold">✅ Abgeglichen</div>
+              <div id="bcCountMatched" class="text-lg font-extrabold mt-0.5">0</div>
+            </button>
+            <button type="button" data-bc-tab="CHARGEBACK" class="bc-tab-btn p-2.5 rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-800 text-left transition-colors">
+              <div class="text-[10px] font-semibold">🚨 Rücklastschrift</div>
+              <div id="bcCountChargeback" class="text-lg font-extrabold mt-0.5">0</div>
+            </button>
+            <button type="button" data-bc-tab="UNMATCHED" class="bc-tab-btn p-2.5 rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-800 text-left transition-colors">
+              <div class="text-[10px] font-semibold">❓ Unbekannt / Spende</div>
+              <div id="bcCountUnmatched" class="text-lg font-extrabold mt-0.5">0</div>
+            </button>
+            <button type="button" data-bc-tab="MISSING_IN_BANK" class="bc-tab-btn p-2.5 rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-800 text-left transition-colors">
+              <div class="text-[10px] font-semibold">🔍 Nicht im Auszug</div>
+              <div id="bcCountMissing" class="text-lg font-extrabold mt-0.5">0</div>
+            </button>
+            <button type="button" data-bc-tab="EXPENSES" class="bc-tab-btn p-2.5 rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-800 text-left transition-colors">
+              <div class="text-[10px] font-semibold">💸 Ausgaben</div>
+              <div id="bcCountExpenses" class="text-lg font-extrabold mt-0.5">0</div>
+            </button>
+          </div>
+
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <input type="text" id="bankCompareSearchInput" placeholder="Name, Mandat, IBAN, Verwendungszweck filtern..." class="w-full sm:max-w-sm px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white" />
+            <div id="bankCompareSelectionControls" class="flex items-center gap-2">
+              <button type="button" id="bcSelectAllNewBtn" class="text-[11px] text-[#1B4D3E] hover:underline font-bold">Alle auswählen</button>
+              <span class="text-slate-300">|</span>
+              <button type="button" id="bcDeselectAllNewBtn" class="text-[11px] text-slate-500 hover:underline font-medium">Keine</button>
+            </div>
+          </div>
+
+          <div id="bankCompareList" class="max-h-80 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100"></div>
+
+          <div id="bankCompareArchiveBox" class="hidden flex items-start gap-2 bg-emerald-50/70 p-3 rounded-xl border border-emerald-200 text-xs text-emerald-950">
+            <input type="checkbox" id="bankCompareArchiveCsvCheck" checked class="mt-0.5 rounded border-emerald-400 text-[#1B4D3E]" />
+            <label for="bankCompareArchiveCsvCheck">
+              <strong>Übernommene Buchungen zusätzlich als Abgleich-CSV im Google Drive archivieren</strong> (<code>03_FINANZEN_&_BUCHHALTUNG/&lt;Jahr&gt;/02_Einnahmen_und_Spenden/SEPA_Lastschriften/</code>).
+            </label>
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2">
+            <button type="button" id="cancelBankCompareModalBtn" class="text-xs text-slate-600 hover:text-slate-800 px-3 py-2 font-medium">
+              Schließen
+            </button>
+            <button type="button" id="downloadBankCompareReportBtn" class="hidden px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors">
+              📥 Vergleichsbericht (CSV) herunterladen
+            </button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="createUnmatchedMembersBtn" class="hidden inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-700 hover:bg-purple-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-colors">
+              <span>➕ Ausgewählte als neue Mitglieder anlegen</span>
+            </button>
+            <button type="button" id="applyBankCompareMatchesBtn" class="hidden inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1B4D3E] hover:bg-[#003629] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-colors">
+              <span>💾 Ausgewählte Buchungen in Tabelle übernehmen</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
   <!-- MODAL 3: MITGLIED BEARBEITEN / KÜNDIGUNG (EINSCHULUNG / BANKWECHSEL)      -->
   <!-- ========================================================================= -->
   <div id="manageMemberModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -798,6 +926,22 @@
             <label class="block font-bold text-slate-700 mb-1">E-Mail:</label>
             <input type="email" id="editEmail" class="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono" />
           </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Telefon:</label>
+            <input type="text" id="editPhone" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Straße &amp; Hausnr.:</label>
+            <input type="text" id="editAddress" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">PLZ &amp; Ort:</label>
+          <input type="text" id="editCity" placeholder="z. B. 12059 Berlin" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
         </div>
 
         <div>
@@ -865,6 +1009,11 @@
             </button>
             <button type="button" id="openScheduleUpdateEmailFromManageBtn" class="px-3 py-2 rounded-lg bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 text-[11px] font-bold text-left transition-colors">
               📅 Termin-Update (Umstellung – Fall B/C)
+            </button>
+          </div>
+          <div class="pt-1.5 border-t border-amber-200/80">
+            <button type="button" id="openReceiptFromManageBtn" class="w-full px-3 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-300 text-[11px] font-bold text-left transition-colors">
+              🧾 Spendenquittung / Beitragsbestätigung erstellen (BMF § 10b EStG)
             </button>
           </div>
         </div>
@@ -958,6 +1107,13 @@
             <div>
               <div class="font-bold text-slate-900">🏦 Archivierte Skatbank SEPA-Lastschriften (pain.008 XML & Einzugslisten)</div>
               <div class="text-[11px] text-slate-500">03_FINANZEN_&_BUCHHALTUNG/&lt;Jahr&gt;/02_Einnahmen_und_Spenden/SEPA_Lastschriften/</div>
+            </div>
+            <span class="text-[#1B4D3E] font-bold">Öffnen ↗</span>
+          </a>
+          <a id="linkFolderSpenden" href="#" target="_blank" rel="noopener" class="p-3 rounded-xl border border-slate-200 hover:border-[#1B4D3E] hover:bg-emerald-50/40 flex items-center justify-between transition-colors sm:col-span-2">
+            <div>
+              <div class="font-bold text-slate-900">🧾 Ausgestellte Spendenbescheinigungen (PDF-Archiv · 10 Jahre Aufbewahrung)</div>
+              <div class="text-[11px] text-slate-500">03_FINANZEN_&_BUCHHALTUNG/&lt;Jahr&gt;/02_Einnahmen_und_Spenden/Ausgestellte_Spendenbescheinigungen/</div>
             </div>
             <span class="text-[#1B4D3E] font-bold">Öffnen ↗</span>
           </a>
@@ -1270,6 +1426,335 @@
     </div>
   </div>
 
+  <!-- ========================================================================= -->
+  <!-- MODAL 7: SPENDENQUITTUNGEN / ZUWENDUNGSBESTÄTIGUNGEN (§ 10b EStG / BMF)   -->
+  <!-- ========================================================================= -->
+  <div id="donationReceiptModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-4xl w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <!-- Sticky Header -->
+      <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="text-xl shrink-0">🧾</span>
+          <div class="min-w-0">
+            <h3 class="text-sm font-bold text-slate-900 truncate">Spendenquittung / Amtliche Zuwendungsbestätigung (§ 10b EStG)</h3>
+            <p class="text-xs text-slate-500 truncate">Verbindliche BMF-Muster (Anlagen 3, 4, 14) &amp; Vereinfachter Nachweis (§ 50 Abs. 4 EStDV) · 10-Jahres-Archiv (§ 147 AO)</p>
+          </div>
+        </div>
+        <button type="button" id="closeDonationReceiptModalBtn" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg shrink-0">✕</button>
+      </div>
+
+      <!-- Modal Tabs -->
+      <div class="px-6 py-2.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2">
+          <button type="button" data-receipt-tab="create" class="receipt-tab-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1B4D3E] text-white transition-colors">
+            📝 Neue Quittung erstellen
+          </button>
+          <button type="button" data-receipt-tab="history" class="receipt-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors">
+            🗂️ Ausgestellte Quittungen (<span id="receiptHistoryCount">0</span>)
+          </button>
+        </div>
+        <button type="button" id="toggleTaxSettingsBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 transition-colors">
+          <span>🏛️ Finanzamt &amp; Bescheid:</span>
+          <span id="taxSettingsStatusPill" class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px]">Prüfen</span>
+        </button>
+      </div>
+
+      <!-- Scrollable Body -->
+      <div class="p-6 overflow-y-auto space-y-5 flex-1 text-xs">
+        <!-- Collapsible Tax / Gemeinnützigkeit Settings Box -->
+        <div id="receiptTaxSettingsBox" class="hidden rounded-xl border border-amber-300 bg-amber-50/60 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 class="font-bold text-slate-900 text-xs">🏛️ Gesetzliche Pflichtangaben zum Verein (Finanzamt &amp; Gemeinnützigkeit)</h4>
+              <p class="text-[11px] text-slate-600">Werden dauerhaft in Google Apps Script gespeichert und automatisch in jede Zuwendungsbestätigung übernommen.</p>
+            </div>
+            <span id="taxValiditySummaryBadge" class="text-[11px] font-bold text-amber-900"></span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label for="taxBescheidTyp" class="block font-bold text-slate-700 mb-1">Bescheid-Art (BMF-Muster):</label>
+              <select id="taxBescheidTyp" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold">
+                <option value="60a">Feststellungsbescheid § 60a AO (Neuverein, 3 Jahre gültig)</option>
+                <option value="freistellung">Freistellungsbescheid / KSt-Anlage (5 Jahre gültig)</option>
+              </select>
+            </div>
+            <div>
+              <label for="taxFinanzamt" class="block font-bold text-slate-700 mb-1">Zuständiges Finanzamt *:</label>
+              <input type="text" id="taxFinanzamt" placeholder="Finanzamt für Körperschaften I Berlin" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs" />
+            </div>
+            <div>
+              <label for="taxSteuernummer" class="block font-bold text-slate-700 mb-1">Steuernummer (StNr.) *:</label>
+              <input type="text" id="taxSteuernummer" placeholder="z. B. 27/640/XXXXX" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label for="taxBescheidDatum" class="block font-bold text-slate-700 mb-1">Datum des Bescheids *:</label>
+              <input type="date" id="taxBescheidDatum" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs" />
+            </div>
+            <div id="taxVeranlagungszeitraumWrap" class="hidden">
+              <label for="taxVeranlagungszeitraum" class="block font-bold text-slate-700 mb-1">Veranlagungszeitraum *:</label>
+              <input type="text" id="taxVeranlagungszeitraum" placeholder="z. B. 2026 bis 2028" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs" />
+            </div>
+            <div class="sm:col-span-2" id="taxSatzungszweckWrap">
+              <label for="taxSatzungszweck" class="block font-bold text-slate-700 mb-1">Steuerbegünstigter Satzungszweck (§ 2 Satzung) *:</label>
+              <input type="text" id="taxSatzungszweck" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+            <div>
+              <label for="taxSignatoryName" class="block font-bold text-slate-700 mb-1">Standard-Unterzeichner:</label>
+              <input type="text" id="taxSignatoryName" placeholder="Thomas Land" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs" />
+            </div>
+            <div>
+              <label for="taxSignatoryRole" class="block font-bold text-slate-700 mb-1">Funktion:</label>
+              <input type="text" id="taxSignatoryRole" placeholder="Schatzmeister" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs" />
+            </div>
+            <div class="space-y-1">
+              <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 cursor-pointer">
+                <input type="checkbox" id="taxMaschinelleCheck" class="rounded border-slate-300 text-[#1B4D3E]" />
+                <span>Maschinelle Erstellung (Finanzamt angezeigt)</span>
+              </label>
+              <input type="date" id="taxMaschinelleDatum" class="hidden w-full px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-[11px]" title="Datum der Anzeige beim Finanzamt" />
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-amber-200 flex items-center justify-between gap-2">
+            <span class="text-[11px] text-amber-900">⚠️ § 63 Abs. 5 AO: § 60a-Bescheid gilt max. 3 Jahre, Freistellungsbescheid max. 5 Jahre.</span>
+            <button type="button" id="saveTaxSettingsBtn" class="px-3.5 py-1.5 rounded-lg bg-[#1B4D3E] hover:bg-[#003629] text-white font-bold text-xs shadow-2xs transition-colors">
+              💾 Finanzamtsdaten speichern
+            </button>
+          </div>
+        </div>
+
+        <!-- TAB 1: CREATE VIEW -->
+        <div id="receiptCreateTabPanel" class="space-y-4">
+          <!-- 1. Document Type Cards -->
+          <div class="space-y-2">
+            <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">1. Rechtsform / Art der Bescheinigung wählen:</span>
+            <div id="receiptDocTypeGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              <button type="button" data-doc-type="geldzuwendung" class="receipt-doctype-btn p-3 rounded-xl border-2 border-[#1B4D3E] bg-emerald-50/70 text-left transition-colors">
+                <div class="font-bold text-slate-900">💶 Geldzuwendung</div>
+                <div class="text-[10px] text-slate-600 mt-0.5">BMF Anlage 3 · Spende oder Mitgliedsbeitrag (jeder Betrag)</div>
+              </button>
+              <button type="button" data-doc-type="vereinfacht" class="receipt-doctype-btn p-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-left transition-colors">
+                <div class="font-bold text-slate-900">⚡ Vereinfachter Nachweis</div>
+                <div class="text-[10px] text-slate-600 mt-0.5">§ 50 Abs. 4 EStDV · bis 300,00 € (ohne Unterschrift)</div>
+              </button>
+              <button type="button" data-doc-type="sammelbestaetigung" class="receipt-doctype-btn p-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-left transition-colors">
+                <div class="font-bold text-slate-900">📚 Sammelbestätigung</div>
+                <div class="text-[10px] text-slate-600 mt-0.5">BMF Anlage 14 · Mehrere Zahlungen + Anlage (Seite 2)</div>
+              </button>
+              <button type="button" data-doc-type="sachzuwendung" class="receipt-doctype-btn p-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-left transition-colors">
+                <div class="font-bold text-slate-900">🎁 Sachzuwendung</div>
+                <div class="text-[10px] text-slate-600 mt-0.5">BMF Anlage 4 · Sachspende mit Wertermittlung</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- Dynamic Legal Guardrail Banner -->
+          <div id="receiptLegalNoticeBox" class="p-3 rounded-xl border border-sky-200 bg-sky-50 text-sky-950 text-[11px] leading-relaxed"></div>
+
+          <!-- 2. Donor Data -->
+          <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span class="font-bold text-slate-800">2. Zuwendender (Spender / Mitglied):</span>
+              <div class="flex items-center gap-2">
+                <label for="receiptMemberPrefillSelect" class="text-[11px] text-slate-500 font-semibold shrink-0">Aus Mitgliedern übernehmen:</label>
+                <select id="receiptMemberPrefillSelect" class="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs max-w-[240px]">
+                  <option value="">– Frei eingeben (z. B. externer Spender) –</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="receiptDonorName" class="block font-bold text-slate-700 mb-1">Name, Vorname bzw. Firma *:</label>
+                <input type="text" id="receiptDonorName" placeholder="z. B. Max Mustermann oder Muster GmbH" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white" />
+              </div>
+              <div>
+                <label for="receiptDonorEmail" class="block font-bold text-slate-700 mb-1">E-Mail (für Versand):</label>
+                <input type="email" id="receiptDonorEmail" placeholder="spender@beispiel.de" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-mono" />
+              </div>
+              <div>
+                <label for="receiptDonorStreet" class="block font-bold text-slate-700 mb-1">Straße &amp; Hausnummer <span class="receipt-addr-req text-rose-600">*</span>:</label>
+                <input type="text" id="receiptDonorStreet" placeholder="z. B. Weserstraße 100" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white" />
+              </div>
+              <div>
+                <label for="receiptDonorCity" class="block font-bold text-slate-700 mb-1">PLZ &amp; Ort <span class="receipt-addr-req text-rose-600">*</span>:</label>
+                <input type="text" id="receiptDonorCity" placeholder="z. B. 12059 Berlin" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white" />
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. Donation / Contribution Details -->
+          <div class="p-4 rounded-xl border border-slate-200 bg-white space-y-3">
+            <span class="block font-bold text-slate-800">3. Angaben zur Zuwendung &amp; Belegdaten:</span>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label for="receiptNumberInput" class="block font-bold text-slate-700 mb-1">Beleg-Nummer *:</label>
+                <input type="text" id="receiptNumberInput" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-mono font-bold" />
+              </div>
+              <div>
+                <label for="receiptIssueDate" class="block font-bold text-slate-700 mb-1">Ausstellungsdatum *:</label>
+                <input type="date" id="receiptIssueDate" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white" />
+              </div>
+              <div id="receiptKindWrap">
+                <label for="receiptContributionKind" class="block font-bold text-slate-700 mb-1">Art der Zuwendung:</label>
+                <select id="receiptContributionKind" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold">
+                  <option value="spende">Geldspende (Geldzuwendung)</option>
+                  <option value="mitgliedsbeitrag">Mitgliedsbeitrag</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Single-Donation / Simplified / Sachzuwendung Amount + Date -->
+            <div id="receiptSingleFieldsBox" class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
+              <div>
+                <label for="receiptAmountInput" id="receiptAmountLabel" class="block font-bold text-slate-700 mb-1">Betrag (EUR) *:</label>
+                <input type="number" step="0.01" min="0.01" id="receiptAmountInput" placeholder="z. B. 50.00" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-bold" />
+              </div>
+              <div>
+                <label for="receiptDonationDate" class="block font-bold text-slate-700 mb-1">Tag der Zuwendung *:</label>
+                <input type="date" id="receiptDonationDate" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white" />
+              </div>
+              <div id="receiptExpenseWaiverWrap" class="pt-5">
+                <label class="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                  <input type="checkbox" id="receiptExpenseWaiverCheck" class="rounded border-slate-300 text-[#1B4D3E]" />
+                  <span>Verzicht auf Erstattung von Aufwendungen</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Live Amount in German Words Preview -->
+            <div class="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span class="text-slate-500 font-semibold">Amtlicher Betrag in Buchstaben (BMF-Schutz):</span>
+              <span id="receiptAmountWordsPreview" class="font-mono font-bold text-slate-900">– null Euro –</span>
+            </div>
+
+            <!-- Sammelbestätigung (Batch) Section -->
+            <div id="receiptBatchSection" class="hidden space-y-3 pt-2 border-t border-slate-200">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="receiptPeriodStart" class="block font-bold text-slate-700 mb-1">Zeitraum von *:</label>
+                  <input type="date" id="receiptPeriodStart" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white" />
+                </div>
+                <div>
+                  <label for="receiptPeriodEnd" class="block font-bold text-slate-700 mb-1">Zeitraum bis *:</label>
+                  <input type="date" id="receiptPeriodEnd" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white" />
+                </div>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-slate-700">Einzelzuwendungen für Anlage (Seite 2):</span>
+                <button type="button" id="addReceiptBatchItemBtn" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-[11px] font-bold">
+                  + Zahlung hinzufügen
+                </button>
+              </div>
+              <div id="receiptBatchItemsList" class="space-y-2"></div>
+            </div>
+
+            <!-- Sachzuwendung Section -->
+            <div id="receiptSachSection" class="hidden space-y-3 pt-2 border-t border-slate-200">
+              <div>
+                <label for="receiptItemDescription" class="block font-bold text-slate-700 mb-1">Genaue Bezeichnung der Sachzuwendung (Alter, Zustand, Kaufpreis) *:</label>
+                <textarea id="receiptItemDescription" rows="2" placeholder="z. B. 1 Kinder-Holzwerkbank, Baujahr 2024, neuwertiger Zustand, Originalkaufpreis 249,00 EUR" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></textarea>
+              </div>
+              <div class="space-y-1.5">
+                <span class="block font-bold text-slate-700">Herkunft des Wirtschaftsgutes (Pflichtangabe BMF Anlage 4):</span>
+                <div class="flex flex-wrap gap-3">
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="radio" name="receiptItemOrigin" value="privat" checked class="text-[#1B4D3E]" />
+                    <span>Privatvermögen</span>
+                  </label>
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="radio" name="receiptItemOrigin" value="betrieb" class="text-[#1B4D3E]" />
+                    <span>Betriebsvermögen (Entnahmewert)</span>
+                  </label>
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="radio" name="receiptItemOrigin" value="unbekannt" class="text-[#1B4D3E]" />
+                    <span>Keine Angaben durch Zuwendenden</span>
+                  </label>
+                </div>
+              </div>
+              <label class="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                <input type="checkbox" id="receiptValuationDocsCheck" checked class="rounded border-slate-300 text-[#1B4D3E]" />
+                <span>Geeignete Unterlagen zur Wertermittlung (z. B. Rechnung / Kaufbeleg) liegen dem Verein vor</span>
+              </label>
+            </div>
+
+            <!-- Unterzeichner & Ort -->
+            <div id="receiptSignatoryRow" class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200">
+              <div>
+                <label for="receiptIssuePlace" class="block font-bold text-slate-700 mb-1">Ausstellungsort:</label>
+                <input type="text" id="receiptIssuePlace" value="Berlin" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white" />
+              </div>
+              <div>
+                <label for="receiptSignatoryName" class="block font-bold text-slate-700 mb-1">Unterzeichner:</label>
+                <input type="text" id="receiptSignatoryName" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white" />
+              </div>
+              <div>
+                <label for="receiptSignatoryRole" class="block font-bold text-slate-700 mb-1">Funktion:</label>
+                <input type="text" id="receiptSignatoryRole" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white" />
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Email Delivery Options -->
+          <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-bold text-slate-800">4. E-Mail-Versand &amp; Danksagung (Begleitschreiben):</span>
+              <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                <input type="checkbox" id="receiptBccBoardCheck" checked class="rounded border-slate-300 text-[#1B4D3E]" />
+                <span>Kopie (BCC) an Vereins-Postfach</span>
+              </label>
+            </div>
+            <div>
+              <label for="receiptEmailSubject" class="block font-bold text-slate-700 mb-1">E-Mail-Betreff:</label>
+              <input type="text" id="receiptEmailSubject" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            </div>
+            <div>
+              <label for="receiptEmailBody" class="block font-bold text-slate-700 mb-1">Nachrichtentext (Danksagung gehört ins Begleitschreiben, nicht auf die amtliche Seite 1):</label>
+              <textarea id="receiptEmailBody" rows="4" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-[11px] leading-relaxed"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: HISTORY VIEW -->
+        <div id="receiptHistoryTabPanel" class="hidden space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <input type="text" id="receiptHistorySearchInput" placeholder="Beleg-Nr., Name, Betrag oder Datum suchen..." class="w-full sm:max-w-sm px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs" />
+            <a id="receiptHistoryFolderLink" href="#" target="_blank" rel="noopener" class="hidden text-xs font-bold text-[#1B4D3E] hover:underline">
+              📁 Drive-Ordner „Ausgestellte_Spendenbescheinigungen“ öffnen ↗
+            </a>
+          </div>
+          <div id="receiptHistoryList" class="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-[420px] overflow-y-auto"></div>
+        </div>
+      </div>
+
+      <!-- Sticky Footer -->
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        <button type="button" id="cancelDonationReceiptBtn" class="text-xs text-slate-600 hover:text-slate-800 px-3 py-2 font-medium">
+          Schließen
+        </button>
+        <div id="receiptCreateFooterActions" class="flex flex-wrap items-center gap-2">
+          <button type="button" id="previewDonationReceiptBtn" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold transition-colors">
+            👁️ PDF-Vorschau
+          </button>
+          <button type="button" id="archiveDonationReceiptBtn" class="px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs font-bold transition-colors">
+            📥 PDF laden &amp; im Drive archivieren
+          </button>
+          <button type="button" id="sendDonationReceiptBtn" class="px-4 py-2 rounded-xl bg-[#1B4D3E] hover:bg-[#003629] text-white text-xs font-bold shadow-sm transition-colors">
+            ✉️ Per E-Mail senden &amp; archivieren
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toastNotification" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
     <div class="bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-3 text-xs">
@@ -1279,7 +1764,9 @@
   </div>
 
   <!-- Scripts -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="assets/js/config.js"></script>
+  <script src="assets/js/donation-receipt-pdf.js"></script>
   <script src="assets/js/admin.js"></script>
 </body>
 </html>

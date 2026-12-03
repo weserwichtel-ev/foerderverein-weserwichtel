@@ -120,7 +120,8 @@ const FOLDER_NAMES = {
   KUENDIGUNGEN: 'Kuendigungen_und_Aenderungen',
   FINANZEN: '03_FINANZEN_&_BUCHHALTUNG',
   EINNAHMEN: '02_Einnahmen_und_Spenden',
-  SEPA_ARCHIV: 'SEPA_Lastschriften'
+  SEPA_ARCHIV: 'SEPA_Lastschriften',
+  SPENDEN_ARCHIV: 'Ausgestellte_Spendenbescheinigungen'
 };
 
 /**
@@ -200,6 +201,12 @@ function doPost(e) {
         return handleArchiveSepaBatch(data);
       case 'saveManualBankBookings':
         return handleSaveManualBankBookings(data);
+      case 'getReceiptContext':
+        return handleGetReceiptContext(data);
+      case 'saveTaxSettings':
+        return handleSaveTaxSettings(data);
+      case 'issueDonationReceipt':
+        return handleIssueDonationReceipt(data);
       case 'updateMemberStatus':
       case 'updateOrCancelMember':
         return handleUpdateOrCancelMember(data);
@@ -447,6 +454,7 @@ function ensureVereinFolderStructure(targetYear) {
   const yearFolder = getOrCreateSubfolder(finanzenFolder, yearStr);
   const einnahmenFolder = getOrCreateSubfolder(yearFolder, FOLDER_NAMES.EINNAHMEN);
   const sepaArchivFolder = getOrCreateSubfolder(einnahmenFolder, FOLDER_NAMES.SEPA_ARCHIV);
+  const spendenArchivFolder = getOrCreateSubfolder(einnahmenFolder, FOLDER_NAMES.SPENDEN_ARCHIV);
 
   return {
     root: rootFolder,
@@ -460,6 +468,7 @@ function ensureVereinFolderStructure(targetYear) {
     finanzen: finanzenFolder,
     yearFolder: yearFolder,
     sepaArchiv: sepaArchivFolder,
+    spendenArchiv: spendenArchivFolder,
     urls: {
       root: rootFolder.getUrl(),
       mitglieder: mitgliederFolder.getUrl(),
@@ -468,6 +477,7 @@ function ensureVereinFolderStructure(targetYear) {
       preNotifs: preNotifsYearFolder.getUrl(),
       kuendigungen: kuendigungenYearFolder.getUrl(),
       sepaArchiv: sepaArchivFolder.getUrl(),
+      spendenArchiv: spendenArchivFolder.getUrl(),
       sheet: SpreadsheetApp.getActiveSpreadsheet().getUrl()
     }
   };
@@ -556,7 +566,8 @@ function handleGetMembers() {
       count: 0,
       members: [],
       folderUrls: folders.urls,
-      customDomainActive: isCustomDomainActive()
+      customDomainActive: isCustomDomainActive(),
+      taxSettings: getTaxSettings_()
     });
   }
 
@@ -630,7 +641,8 @@ function handleGetMembers() {
     count: members.length,
     members: members,
     folderUrls: folders.urls,
-    customDomainActive: isCustomDomainActive()
+    customDomainActive: isCustomDomainActive(),
+    taxSettings: getTaxSettings_()
   });
 }
 
@@ -1354,6 +1366,325 @@ function handleSaveManualBankBookings(data) {
 
 /**
  * ==============================================================================
+ * SPENDENQUITTUNGEN / ZUWENDUNGSBESTÄTIGUNGEN (§ 10b EStG, § 50 EStDV)
+ * & GEMEINNÜTZIGKEITS-EINSTELLUNGEN (SCRIPT PROPERTIES)
+ * ==============================================================================
+ */
+const RECEIPT_SHEET_NAME = 'Spendenbescheinigungen';
+const RECEIPT_HEADERS = [
+  'Beleg-Nr.',            // 1
+  'Ausstellungsdatum',    // 2
+  'Dokumenttyp',          // 3
+  'Art',                  // 4
+  'Zuwendender',          // 5
+  'Anschrift',            // 6
+  'E-Mail',               // 7
+  'Betrag (€)',           // 8
+  'Tag / Zeitraum',       // 9
+  'Aufwandsverzicht',     // 10
+  'Sachspende / Details', // 11
+  'Bescheid-Basis',       // 12
+  'Unterzeichner',        // 13
+  'Versandstatus',        // 14
+  'PDF-Datei / Drive-Link'// 15
+];
+
+function getDefaultTaxSettings_() {
+  return {
+    finanzamt: 'Finanzamt für Körperschaften I Berlin',
+    steuernummer: '',
+    bescheidTyp: '60a',
+    bescheidDatum: '',
+    veranlagungszeitraum: '',
+    satzungszweck: 'der Erziehung, Volks- und Berufsbildung sowie der Kinderhilfe',
+    signatoryName: 'Thomas Land',
+    signatoryRole: 'Schatzmeister',
+    maschinelleErstellung: false,
+    maschinelleAnzeigeDatum: ''
+  };
+}
+
+function getTaxSettings_() {
+  const defaults = getDefaultTaxSettings_();
+  try {
+    const raw = PropertiesService.getScriptProperties().getProperty('TAX_SETTINGS');
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return Object.assign({}, defaults, parsed || {});
+  } catch (e) {
+    return defaults;
+  }
+}
+
+function saveTaxSettings_(settings) {
+  const defaults = getDefaultTaxSettings_();
+  const input = settings || {};
+  const clean = {
+    finanzamt: String(input.finanzamt || defaults.finanzamt).trim(),
+    steuernummer: String(input.steuernummer || '').trim(),
+    bescheidTyp: input.bescheidTyp === 'freistellung' ? 'freistellung' : '60a',
+    bescheidDatum: String(input.bescheidDatum || '').trim(),
+    veranlagungszeitraum: String(input.veranlagungszeitraum || '').trim(),
+    satzungszweck: String(input.satzungszweck || defaults.satzungszweck).trim(),
+    signatoryName: String(input.signatoryName || defaults.signatoryName).trim(),
+    signatoryRole: String(input.signatoryRole || defaults.signatoryRole).trim(),
+    maschinelleErstellung: Boolean(input.maschinelleErstellung),
+    maschinelleAnzeigeDatum: String(input.maschinelleAnzeigeDatum || '').trim()
+  };
+  PropertiesService.getScriptProperties().setProperty('TAX_SETTINGS', JSON.stringify(clean));
+  return clean;
+}
+
+function ensureReceiptsSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(RECEIPT_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(RECEIPT_SHEET_NAME);
+    sheet.appendRow(RECEIPT_HEADERS);
+    const headerRange = sheet.getRange(1, 1, 1, RECEIPT_HEADERS.length);
+    headerRange.setFontWeight('bold');
+    headerRange.setFontSize(10);
+    headerRange.setBackground('#1B4D3E');
+    headerRange.setFontColor('#ffffff');
+    headerRange.setHorizontalAlignment('center');
+    sheet.setRowHeight(1, 34);
+    sheet.setFrozenRows(1);
+    sheet.getRange('H2:H').setNumberFormat('#,##0.00 "€"');
+    const widths = [130, 120, 170, 130, 190, 220, 190, 110, 150, 110, 220, 200, 150, 150, 280];
+    widths.forEach((w, idx) => sheet.setColumnWidth(idx + 1, w));
+  }
+  return sheet;
+}
+
+function getReceiptsList_(limit) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(RECEIPT_SHEET_NAME);
+  if (!sheet || sheet.getLastRow() <= 1) return [];
+
+  const lastRow = sheet.getLastRow();
+  const numRows = lastRow - 1;
+  const rows = sheet.getRange(2, 1, numRows, RECEIPT_HEADERS.length).getValues();
+  const maxItems = limit || 100;
+
+  return rows
+    .slice()
+    .reverse()
+    .slice(0, maxItems)
+    .map(r => {
+      const pdfCell = String(r[14] || '');
+      const urlMatch = pdfCell.match(/https?:\/\/\S+/);
+      return {
+        receiptNumber: String(r[0] || ''),
+        issueDate: formatCellDateOnly(r[1]),
+        docType: String(r[2] || ''),
+        contributionKind: String(r[3] || ''),
+        donorName: String(r[4] || ''),
+        donorAddress: String(r[5] || ''),
+        donorEmail: String(r[6] || ''),
+        amount: r[7] !== '' && r[7] !== null ? parseFloat(r[7]).toFixed(2) : '0.00',
+        donationDateOrPeriod: String(r[8] || ''),
+        isExpenseWaiver: String(r[9] || ''),
+        details: String(r[10] || ''),
+        taxBasis: String(r[11] || ''),
+        signatory: String(r[12] || ''),
+        deliveryStatus: String(r[13] || ''),
+        fileInfo: pdfCell,
+        fileUrl: urlMatch ? urlMatch[0] : ''
+      };
+    });
+}
+
+function computeNextReceiptNumber_(yearStr) {
+  const yr = String(yearStr || new Date().getFullYear());
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(RECEIPT_SHEET_NAME);
+  let maxSeq = 0;
+
+  if (sheet && sheet.getLastRow() > 1) {
+    const vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+    const re = new RegExp('^ZB-' + yr + '-(\\d+)$');
+    for (let i = 0; i < vals.length; i++) {
+      const m = String(vals[i][0] || '').trim().match(re);
+      if (m) {
+        const seq = parseInt(m[1], 10);
+        if (seq > maxSeq) maxSeq = seq;
+      }
+    }
+  }
+
+  const nextSeq = String(maxSeq + 1).padStart(4, '0');
+  return `ZB-${yr}-${nextSeq}`;
+}
+
+function handleGetReceiptContext(data) {
+  const yr = String((data && data.year) || new Date().getFullYear());
+  const folders = ensureVereinFolderStructure(yr);
+  const taxSettings = getTaxSettings_();
+  const receipts = getReceiptsList_(100);
+  const nextReceiptNumber = computeNextReceiptNumber_(yr);
+
+  return jsonResponse({
+    result: 'success',
+    taxSettings: taxSettings,
+    receipts: receipts,
+    nextReceiptNumber: nextReceiptNumber,
+    folderUrl: folders.urls.spendenArchiv
+  });
+}
+
+function handleSaveTaxSettings(data) {
+  const saved = saveTaxSettings_(data && data.taxSettings);
+  appendSystemLog(
+    'TAX_SETTINGS_SAVED',
+    'Gemeinnützigkeits-/Finanzamtsdaten aktualisiert (' + saved.finanzamt + ', StNr. ' + (saved.steuernummer || '–') + ')',
+    'Bescheid-Typ: ' + saved.bescheidTyp + ', Datum: ' + (saved.bescheidDatum || '–')
+  );
+  return jsonResponse({
+    result: 'success',
+    taxSettings: saved,
+    message: 'Finanzamts- und Gemeinnützigkeitsdaten wurden gespeichert.'
+  });
+}
+
+function handleIssueDonationReceipt(data) {
+  if (!data || !data.pdfBase64) {
+    return jsonResponse({ result: 'error', error: 'PDF-Daten fehlen (pdfBase64).' });
+  }
+
+  const issueIso = String(data.issueDate || Utilities.formatDate(new Date(), 'Europe/Berlin', 'yyyy-MM-dd')).slice(0, 10);
+  const yearStr = issueIso.slice(0, 4) || String(new Date().getFullYear());
+  const folders = ensureVereinFolderStructure(yearStr);
+
+  const receiptNumber = String(data.receiptNumber || '').trim() || computeNextReceiptNumber_(yearStr);
+  const docType = String(data.docType || 'geldzuwendung').trim();
+  const donorName = String(data.donorName || 'Spender').trim();
+  const donorStreet = String(data.donorStreet || '').trim();
+  const donorCity = String(data.donorCity || '').trim();
+  const donorAddress = [donorStreet, donorCity].filter(Boolean).join(', ');
+  const donorEmail = String(data.donorEmail || '').trim();
+  const amountNum = parseFloat(data.amount || 0) || 0;
+
+  const safeDonor = sanitizeFilePart(donorName || 'Spender');
+  const safeNo = sanitizeFilePart(receiptNumber);
+  const suffix = docType === 'vereinfacht' ? 'Vereinfachter_Nachweis' : 'Spendenbescheinigung';
+  const fileName = String(data.fileName || '').trim() || `${issueIso}_${safeNo}_${safeDonor}_${suffix}.pdf`;
+
+  const decoded = Utilities.base64Decode(data.pdfBase64);
+  const pdfBlob = Utilities.newBlob(decoded, 'application/pdf', fileName);
+  const savedFile = folders.spendenArchiv.createFile(pdfBlob);
+  const fileUrl = savedFile.getUrl();
+
+  let emailSent = false;
+  let emailError = '';
+  if (data.sendEmail && donorEmail) {
+    try {
+      const subject = String(data.emailSubject || '').trim() ||
+        `Ihre Zuwendungsbestätigung (${receiptNumber}) – Förderverein der Kita Weserwichtel e.V.`;
+      const body = String(data.emailBody || '').trim() ||
+        `Guten Tag ${donorName},\n\n` +
+        `im Anhang erhalten Sie Ihre Zuwendungsbestätigung (${receiptNumber}) über ${amountNum.toFixed(2).replace('.', ',')} €.\n\n` +
+        `Vielen herzlichen Dank für Ihre Unterstützung der Kita Weserwichtel!\n\n` +
+        `Mit freundlichen Grüßen\nFörderverein der Kita Weserwichtel e.V.`;
+
+      const mailOpts = {
+        to: donorEmail,
+        subject: subject,
+        body: body,
+        attachments: [pdfBlob]
+      };
+      if (data.bccBoard) {
+        mailOpts.bcc = VEREIN_GMAIL;
+      }
+      sendVereinEmail(mailOpts);
+      emailSent = true;
+    } catch (mailErr) {
+      emailError = mailErr.toString();
+      appendSystemLog('RECEIPT_EMAIL_WARN', 'Spendenquittung archiviert, aber E-Mail-Versand fehlgeschlagen: ' + receiptNumber, emailError);
+    }
+  }
+
+  const sheet = ensureReceiptsSheet_();
+  const ts = getTaxSettings_();
+  const taxBasis = ts.bescheidTyp === 'freistellung'
+    ? `Freistellung ${ts.finanzamt} (${ts.steuernummer}) v. ${ts.bescheidDatum}`
+    : `§ 60a AO ${ts.finanzamt} (${ts.steuernummer}) v. ${ts.bescheidDatum}`;
+
+  const docTypeLabels = {
+    geldzuwendung: 'Geldzuwendung / Mitgliedsbeitrag (BMF Anlage 3)',
+    sachzuwendung: 'Sachzuwendung (BMF Anlage 4)',
+    sammelbestaetigung: 'Sammelbestätigung (BMF Anlage 14)',
+    vereinfacht: 'Vereinfachter Nachweis (<= 300 €)'
+  };
+
+  const deliveryStatus = emailSent
+    ? 'Archiviert & per E-Mail gesendet'
+    : (data.sendEmail && emailError ? 'Archiviert (Mail-Fehler)' : 'Im Drive archiviert');
+
+  const isoMatch = issueIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const issueDateDe = isoMatch ? `${isoMatch[3]}.${isoMatch[2]}.${isoMatch[1]}` : formatCellDateOnly(issueIso);
+
+  const rowValues = [
+    receiptNumber,
+    issueDateDe,
+    docTypeLabels[docType] || docType,
+    String(data.contributionKindLabel || data.contributionKind || 'Spende'),
+    donorName,
+    donorAddress,
+    donorEmail,
+    amountNum,
+    String(data.donationDateOrPeriod || ''),
+    data.isExpenseWaiver ? 'Ja' : 'Nein',
+    String(data.detailsSummary || ''),
+    taxBasis,
+    String(data.signatorySummary || `${ts.signatoryName} (${ts.signatoryRole})`),
+    deliveryStatus,
+    `${fileName} | ${fileUrl}`
+  ];
+  sheet.appendRow(rowValues);
+  const newRow = sheet.getLastRow();
+  sheet.getRange(newRow, 8).setNumberFormat('#,##0.00 "€"');
+
+  appendSystemLog(
+    'DONATION_RECEIPT_ISSUED',
+    `Spendenbescheinigung ${receiptNumber} (${amountNum.toFixed(2)} €) für ${donorName} erstellt`,
+    `${deliveryStatus} · ${fileName}`
+  );
+
+  return jsonResponse({
+    result: 'success',
+    receiptNumber: receiptNumber,
+    fileName: fileName,
+    fileUrl: fileUrl,
+    folderUrl: folders.urls.spendenArchiv,
+    emailSent: emailSent,
+    emailError: emailError,
+    nextReceiptNumber: computeNextReceiptNumber_(yearStr),
+    receipt: {
+      receiptNumber: receiptNumber,
+      issueDate: issueDateDe,
+      docType: docTypeLabels[docType] || docType,
+      contributionKind: String(data.contributionKindLabel || data.contributionKind || 'Spende'),
+      donorName: donorName,
+      donorAddress: donorAddress,
+      donorEmail: donorEmail,
+      amount: amountNum.toFixed(2),
+      donationDateOrPeriod: String(data.donationDateOrPeriod || ''),
+      isExpenseWaiver: data.isExpenseWaiver ? 'Ja' : 'Nein',
+      details: String(data.detailsSummary || ''),
+      taxBasis: taxBasis,
+      signatory: String(data.signatorySummary || `${ts.signatoryName} (${ts.signatoryRole})`),
+      deliveryStatus: deliveryStatus,
+      fileInfo: `${fileName} | ${fileUrl}`,
+      fileUrl: fileUrl
+    },
+    message: emailSent
+      ? `Spendenquittung ${receiptNumber} im Drive archiviert und an ${donorEmail} gesendet!`
+      : `Spendenquittung ${receiptNumber} rechtssicher im Google Drive archiviert.`
+  });
+}
+
+/**
+ * ==============================================================================
  * MITGLIED BEARBEITEN ODER KÜNDIGUNG ARCHIVIEREN (EINSCHULUNG / BANKWECHSEL)
  * ==============================================================================
  */
@@ -1373,6 +1704,9 @@ function handleUpdateOrCancelMember(data) {
   if (data.lastName !== undefined) sheet.getRange(targetRow, 3).setValue(data.lastName);
   if (data.firstName !== undefined) sheet.getRange(targetRow, 4).setValue(data.firstName);
   if (data.email !== undefined) sheet.getRange(targetRow, 5).setValue(data.email);
+  if (data.phone !== undefined) sheet.getRange(targetRow, 6).setValue(data.phone);
+  if (data.address !== undefined) sheet.getRange(targetRow, 7).setValue(data.address);
+  if (data.city !== undefined) sheet.getRange(targetRow, 8).setValue(data.city);
   if (data.childName !== undefined) sheet.getRange(targetRow, 10).setValue(data.childName);
   if (data.childGroup !== undefined) sheet.getRange(targetRow, 11).setValue(data.childGroup);
   if (data.fee !== undefined) sheet.getRange(targetRow, 12).setValue(parseFloat(data.fee).toFixed(2));
