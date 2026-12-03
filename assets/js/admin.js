@@ -490,7 +490,16 @@
     lastFetchedAt: 0,
     paperMandateManuallyEdited: false,
     paperNextDueManuallyEdited: false,
-    customDomainActive: Boolean(config.CUSTOM_DOMAIN_ACTIVE || localStorage.getItem('ww_custom_domain_active') === 'true')
+    customDomainActive: Boolean(config.CUSTOM_DOMAIN_ACTIVE || localStorage.getItem('ww_custom_domain_active') === 'true'),
+    taxSettings: null,
+    receipts: [],
+    nextReceiptNumber: '',
+    receiptFolderUrl: '',
+    receiptModalTab: 'create',
+    receiptDocType: 'geldzuwendung',
+    receiptBatchItems: [],
+    receiptPrefillSource: null,
+    receiptEmailManuallyEdited: false
   };
 
   function getActiveContactEmail() {
@@ -690,6 +699,7 @@
     linkFolderPreNotifs: document.getElementById('linkFolderPreNotifs'),
     linkFolderKuendigungen: document.getElementById('linkFolderKuendigungen'),
     linkFolderSepaArchiv: document.getElementById('linkFolderSepaArchiv'),
+    linkFolderSpenden: document.getElementById('linkFolderSpenden'),
     healFoldersBtn: document.getElementById('healFoldersBtn'),
     loadSystemLogsBtn: document.getElementById('loadSystemLogsBtn'),
     domainStatusText: document.getElementById('domainStatusText'),
@@ -752,6 +762,74 @@
     paperVolunteerCheck: document.getElementById('paperVolunteerCheck'),
     paperEmailCommsCheck: document.getElementById('paperEmailCommsCheck'),
     savePaperMemberBtn: document.getElementById('savePaperMemberBtn'),
+
+    // Donation Receipt Modal (Spendenquittung)
+    openDonationReceiptModalBtn: document.getElementById('openDonationReceiptModalBtn'),
+    menuOpenDonationReceiptBtn: document.getElementById('menuOpenDonationReceiptBtn'),
+    openReceiptFromManageBtn: document.getElementById('openReceiptFromManageBtn'),
+    donationReceiptModal: document.getElementById('donationReceiptModal'),
+    closeDonationReceiptModalBtn: document.getElementById('closeDonationReceiptModalBtn'),
+    cancelDonationReceiptBtn: document.getElementById('cancelDonationReceiptBtn'),
+    receiptHistoryCount: document.getElementById('receiptHistoryCount'),
+    toggleTaxSettingsBtn: document.getElementById('toggleTaxSettingsBtn'),
+    taxSettingsStatusPill: document.getElementById('taxSettingsStatusPill'),
+    receiptTaxSettingsBox: document.getElementById('receiptTaxSettingsBox'),
+    taxValiditySummaryBadge: document.getElementById('taxValiditySummaryBadge'),
+    taxBescheidTyp: document.getElementById('taxBescheidTyp'),
+    taxFinanzamt: document.getElementById('taxFinanzamt'),
+    taxSteuernummer: document.getElementById('taxSteuernummer'),
+    taxBescheidDatum: document.getElementById('taxBescheidDatum'),
+    taxVeranlagungszeitraumWrap: document.getElementById('taxVeranlagungszeitraumWrap'),
+    taxVeranlagungszeitraum: document.getElementById('taxVeranlagungszeitraum'),
+    taxSatzungszweckWrap: document.getElementById('taxSatzungszweckWrap'),
+    taxSatzungszweck: document.getElementById('taxSatzungszweck'),
+    taxSignatoryName: document.getElementById('taxSignatoryName'),
+    taxSignatoryRole: document.getElementById('taxSignatoryRole'),
+    taxMaschinelleCheck: document.getElementById('taxMaschinelleCheck'),
+    taxMaschinelleDatum: document.getElementById('taxMaschinelleDatum'),
+    saveTaxSettingsBtn: document.getElementById('saveTaxSettingsBtn'),
+    receiptCreateTabPanel: document.getElementById('receiptCreateTabPanel'),
+    receiptHistoryTabPanel: document.getElementById('receiptHistoryTabPanel'),
+    receiptDocTypeGrid: document.getElementById('receiptDocTypeGrid'),
+    receiptLegalNoticeBox: document.getElementById('receiptLegalNoticeBox'),
+    receiptMemberPrefillSelect: document.getElementById('receiptMemberPrefillSelect'),
+    receiptDonorName: document.getElementById('receiptDonorName'),
+    receiptDonorEmail: document.getElementById('receiptDonorEmail'),
+    receiptDonorStreet: document.getElementById('receiptDonorStreet'),
+    receiptDonorCity: document.getElementById('receiptDonorCity'),
+    receiptNumberInput: document.getElementById('receiptNumberInput'),
+    receiptIssueDate: document.getElementById('receiptIssueDate'),
+    receiptKindWrap: document.getElementById('receiptKindWrap'),
+    receiptContributionKind: document.getElementById('receiptContributionKind'),
+    receiptSingleFieldsBox: document.getElementById('receiptSingleFieldsBox'),
+    receiptAmountLabel: document.getElementById('receiptAmountLabel'),
+    receiptAmountInput: document.getElementById('receiptAmountInput'),
+    receiptDonationDate: document.getElementById('receiptDonationDate'),
+    receiptExpenseWaiverWrap: document.getElementById('receiptExpenseWaiverWrap'),
+    receiptExpenseWaiverCheck: document.getElementById('receiptExpenseWaiverCheck'),
+    receiptAmountWordsPreview: document.getElementById('receiptAmountWordsPreview'),
+    receiptBatchSection: document.getElementById('receiptBatchSection'),
+    receiptPeriodStart: document.getElementById('receiptPeriodStart'),
+    receiptPeriodEnd: document.getElementById('receiptPeriodEnd'),
+    addReceiptBatchItemBtn: document.getElementById('addReceiptBatchItemBtn'),
+    receiptBatchItemsList: document.getElementById('receiptBatchItemsList'),
+    receiptSachSection: document.getElementById('receiptSachSection'),
+    receiptItemDescription: document.getElementById('receiptItemDescription'),
+    receiptValuationDocsCheck: document.getElementById('receiptValuationDocsCheck'),
+    receiptSignatoryRow: document.getElementById('receiptSignatoryRow'),
+    receiptIssuePlace: document.getElementById('receiptIssuePlace'),
+    receiptSignatoryName: document.getElementById('receiptSignatoryName'),
+    receiptSignatoryRole: document.getElementById('receiptSignatoryRole'),
+    receiptBccBoardCheck: document.getElementById('receiptBccBoardCheck'),
+    receiptEmailSubject: document.getElementById('receiptEmailSubject'),
+    receiptEmailBody: document.getElementById('receiptEmailBody'),
+    receiptHistorySearchInput: document.getElementById('receiptHistorySearchInput'),
+    receiptHistoryFolderLink: document.getElementById('receiptHistoryFolderLink'),
+    receiptHistoryList: document.getElementById('receiptHistoryList'),
+    receiptCreateFooterActions: document.getElementById('receiptCreateFooterActions'),
+    previewDonationReceiptBtn: document.getElementById('previewDonationReceiptBtn'),
+    archiveDonationReceiptBtn: document.getElementById('archiveDonationReceiptBtn'),
+    sendDonationReceiptBtn: document.getElementById('sendDonationReceiptBtn'),
 
     // Toast
     toastNotification: document.getElementById('toastNotification'),
@@ -1100,6 +1178,7 @@
     } else {
       state.members = JSON.parse(JSON.stringify(DEMO_MEMBERS));
     }
+    loadDemoReceiptState();
     el.loginOverlay.classList.add('hidden');
     renderAll();
     showToast('Offline-Testansicht geladen.', 'info');
@@ -1153,6 +1232,9 @@
           state.customDomainActive = res.customDomainActive;
           localStorage.setItem('ww_custom_domain_active', String(res.customDomainActive));
         }
+        if (res.taxSettings) {
+          state.taxSettings = res.taxSettings;
+        }
         renderAll();
         if (!silent) {
           showToast('Mitglieder & Drive-PDFs erfolgreich abgeglichen!', 'success');
@@ -1174,6 +1256,7 @@
     if (el.linkFolderPreNotifs && u.preNotifs) el.linkFolderPreNotifs.href = u.preNotifs;
     if (el.linkFolderKuendigungen && u.kuendigungen) el.linkFolderKuendigungen.href = u.kuendigungen;
     if (el.linkFolderSepaArchiv && u.sepaArchiv) el.linkFolderSepaArchiv.href = u.sepaArchiv;
+    if (el.linkFolderSpenden && u.spendenArchiv) el.linkFolderSpenden.href = u.spendenArchiv;
   }
 
   /**
@@ -3482,6 +3565,9 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
               <button type="button" class="bc-create-single-btn px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-300 text-[11px] font-bold transition-colors" data-key="${escapeHtml(item.key)}">
                 📝 Mit PDF &amp; Daten anlegen
               </button>
+              <button type="button" class="bc-create-receipt-btn px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-300 text-[11px] font-bold transition-colors" data-key="${escapeHtml(item.key)}">
+                🧾 Spendenquittung
+              </button>
             </div>
           </div>
         `;
@@ -3510,6 +3596,19 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
             state.bankCompareReturnAfterPaperSave = true;
             closeBankCompareModal();
             openPaperScanModalFromBankRow(r, chosenYM);
+          });
+        }
+        const receiptBtn = div.querySelector('.bc-create-receipt-btn');
+        if (receiptBtn) {
+          receiptBtn.addEventListener('click', () => {
+            closeBankCompareModal();
+            openDonationReceiptModal({
+              donorName: r.partnerName || '',
+              amount: Number(r.amount || 0),
+              donationDate: r.bookingDateIso || '',
+              contributionKind: 'spende',
+              docType: Number(r.amount || 0) <= 300 ? 'vereinfacht' : 'geldzuwendung'
+            });
           });
         }
       } else if (state.bankCompareTab === 'EXPENSES') {
@@ -4652,6 +4751,769 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     }
   }
 
+  // ===========================================================================
+  // SPENDENQUITTUNGEN / ZUWENDUNGSBESTÄTIGUNGEN (§ 10b EStG / BMF-Muster)
+  // ===========================================================================
+  const DEMO_TAX_STORAGE_KEY = 'ww_admin_demo_tax_v1';
+  const DEMO_RECEIPTS_STORAGE_KEY = 'ww_admin_demo_receipts_v1';
+
+  function getTodayIsoLocal() {
+    const d = new Date();
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+
+  function getDefaultTaxSettings() {
+    if (window.DonationReceiptPDF && window.DonationReceiptPDF.DEFAULT_TAX_SETTINGS) {
+      return Object.assign({}, window.DonationReceiptPDF.DEFAULT_TAX_SETTINGS);
+    }
+    return {
+      finanzamt: 'Finanzamt für Körperschaften I Berlin',
+      steuernummer: '',
+      bescheidTyp: '60a',
+      bescheidDatum: '',
+      veranlagungszeitraum: '',
+      satzungszweck: 'der Erziehung, Volks- und Berufsbildung sowie der Kinderhilfe',
+      signatoryName: 'Thomas Land',
+      signatoryRole: 'Schatzmeister',
+      maschinelleErstellung: false,
+      maschinelleAnzeigeDatum: ''
+    };
+  }
+
+  function getEffectiveTaxSettings() {
+    return Object.assign(getDefaultTaxSettings(), state.taxSettings || {});
+  }
+
+  function computeDemoNextReceiptNumber(yearStr) {
+    const yr = String(yearStr || CURRENT_YEAR);
+    let maxSeq = 0;
+    const re = new RegExp(`^ZB-${yr}-(\\d+)$`);
+    (state.receipts || []).forEach(r => {
+      const m = String(r.receiptNumber || '').trim().match(re);
+      if (m) {
+        const seq = parseInt(m[1], 10);
+        if (seq > maxSeq) maxSeq = seq;
+      }
+    });
+    return `ZB-${yr}-${String(maxSeq + 1).padStart(4, '0')}`;
+  }
+
+  function loadDemoReceiptState() {
+    try {
+      const rawTax = localStorage.getItem(DEMO_TAX_STORAGE_KEY);
+      if (rawTax) {
+        state.taxSettings = Object.assign(getDefaultTaxSettings(), JSON.parse(rawTax));
+      } else {
+        state.taxSettings = Object.assign(getDefaultTaxSettings(), {
+          steuernummer: '27/640/54321',
+          bescheidTyp: '60a',
+          bescheidDatum: '2026-04-15'
+        });
+      }
+    } catch (e) {
+      state.taxSettings = getDefaultTaxSettings();
+    }
+
+    try {
+      const rawReceipts = localStorage.getItem(DEMO_RECEIPTS_STORAGE_KEY);
+      state.receipts = rawReceipts ? JSON.parse(rawReceipts) : [];
+      if (!Array.isArray(state.receipts)) state.receipts = [];
+    } catch (e) {
+      state.receipts = [];
+    }
+    state.nextReceiptNumber = computeDemoNextReceiptNumber(CURRENT_YEAR);
+  }
+
+  function saveDemoReceiptState() {
+    if (!state.isDemoMode) return;
+    try {
+      localStorage.setItem(DEMO_TAX_STORAGE_KEY, JSON.stringify(getEffectiveTaxSettings()));
+      localStorage.setItem(DEMO_RECEIPTS_STORAGE_KEY, JSON.stringify(state.receipts || []));
+    } catch (e) {}
+  }
+
+  function populateTaxSettingsForm(ts) {
+    const s = Object.assign(getDefaultTaxSettings(), ts || {});
+    if (el.taxBescheidTyp) el.taxBescheidTyp.value = s.bescheidTyp === 'freistellung' ? 'freistellung' : '60a';
+    if (el.taxFinanzamt) el.taxFinanzamt.value = s.finanzamt || '';
+    if (el.taxSteuernummer) el.taxSteuernummer.value = s.steuernummer || '';
+    if (el.taxBescheidDatum) el.taxBescheidDatum.value = s.bescheidDatum || '';
+    if (el.taxVeranlagungszeitraum) el.taxVeranlagungszeitraum.value = s.veranlagungszeitraum || '';
+    if (el.taxSatzungszweck) el.taxSatzungszweck.value = s.satzungszweck || '';
+    if (el.taxSignatoryName) el.taxSignatoryName.value = s.signatoryName || 'Thomas Land';
+    if (el.taxSignatoryRole) el.taxSignatoryRole.value = s.signatoryRole || 'Schatzmeister';
+    if (el.taxMaschinelleCheck) el.taxMaschinelleCheck.checked = Boolean(s.maschinelleErstellung);
+    if (el.taxMaschinelleDatum) el.taxMaschinelleDatum.value = s.maschinelleAnzeigeDatum || '';
+    syncTaxSettingsFieldVisibility();
+  }
+
+  function readTaxSettingsForm() {
+    return {
+      finanzamt: el.taxFinanzamt ? el.taxFinanzamt.value.trim() : '',
+      steuernummer: el.taxSteuernummer ? el.taxSteuernummer.value.trim() : '',
+      bescheidTyp: (el.taxBescheidTyp && el.taxBescheidTyp.value === 'freistellung') ? 'freistellung' : '60a',
+      bescheidDatum: el.taxBescheidDatum ? el.taxBescheidDatum.value.trim() : '',
+      veranlagungszeitraum: el.taxVeranlagungszeitraum ? el.taxVeranlagungszeitraum.value.trim() : '',
+      satzungszweck: el.taxSatzungszweck ? el.taxSatzungszweck.value.trim() : '',
+      signatoryName: el.taxSignatoryName ? el.taxSignatoryName.value.trim() : 'Thomas Land',
+      signatoryRole: el.taxSignatoryRole ? el.taxSignatoryRole.value.trim() : 'Schatzmeister',
+      maschinelleErstellung: Boolean(el.taxMaschinelleCheck && el.taxMaschinelleCheck.checked),
+      maschinelleAnzeigeDatum: el.taxMaschinelleDatum ? el.taxMaschinelleDatum.value.trim() : ''
+    };
+  }
+
+  function syncTaxSettingsFieldVisibility() {
+    const isFreistellung = el.taxBescheidTyp && el.taxBescheidTyp.value === 'freistellung';
+    if (el.taxVeranlagungszeitraumWrap) {
+      el.taxVeranlagungszeitraumWrap.classList.toggle('hidden', !isFreistellung);
+    }
+    if (el.taxSatzungszweckWrap) {
+      el.taxSatzungszweckWrap.className = isFreistellung ? 'sm:col-span-1' : 'sm:col-span-2';
+    }
+    if (el.taxMaschinelleDatum && el.taxMaschinelleCheck) {
+      el.taxMaschinelleDatum.classList.toggle('hidden', !el.taxMaschinelleCheck.checked);
+    }
+  }
+
+  function renderTaxSettingsStatus() {
+    const ts = readTaxSettingsForm();
+    const pdfApi = window.DonationReceiptPDF;
+    if (!pdfApi) return;
+
+    const validity = pdfApi.checkBescheidValidity(ts, el.receiptIssueDate ? el.receiptIssueDate.value : getTodayIsoLocal());
+    if (el.taxSettingsStatusPill) {
+      if (!validity.configured) {
+        el.taxSettingsStatusPill.textContent = 'Fehlt';
+        el.taxSettingsStatusPill.className = 'px-1.5 py-0.5 rounded bg-rose-100 text-rose-900 text-[10px] font-bold';
+      } else if (validity.expired) {
+        el.taxSettingsStatusPill.textContent = 'Abgelaufen';
+        el.taxSettingsStatusPill.className = 'px-1.5 py-0.5 rounded bg-rose-100 text-rose-900 text-[10px] font-bold';
+      } else {
+        el.taxSettingsStatusPill.textContent = `Gültig (${ts.bescheidTyp === 'freistellung' ? 'Freistellung' : '§ 60a AO'})`;
+        el.taxSettingsStatusPill.className = 'px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-bold';
+      }
+    }
+    if (el.taxValiditySummaryBadge) {
+      el.taxValiditySummaryBadge.textContent = validity.message;
+      el.taxValiditySummaryBadge.className = validity.expired
+        ? 'text-[11px] font-bold text-rose-700'
+        : (validity.configured ? 'text-[11px] font-bold text-emerald-800' : 'text-[11px] font-bold text-amber-900');
+    }
+  }
+
+  async function handleSaveTaxSettings() {
+    const ts = readTaxSettingsForm();
+    if (!ts.finanzamt || !ts.steuernummer || !ts.bescheidDatum || !ts.satzungszweck) {
+      alert('Bitte Finanzamt, Steuernummer, Bescheiddatum und Satzungszweck vollständig ausfüllen.');
+      return;
+    }
+    if (ts.bescheidTyp === 'freistellung' && !ts.veranlagungszeitraum) {
+      alert('Beim Freistellungsbescheid bitte den Veranlagungszeitraum angeben (z. B. 2026 bis 2028).');
+      return;
+    }
+
+    const origText = el.saveTaxSettingsBtn ? el.saveTaxSettingsBtn.textContent : '';
+    if (el.saveTaxSettingsBtn) {
+      el.saveTaxSettingsBtn.disabled = true;
+      el.saveTaxSettingsBtn.textContent = '⏳ Speichere...';
+    }
+
+    try {
+      if (!state.isDemoMode) {
+        const res = await callBackendApi({ action: 'saveTaxSettings', taxSettings: ts });
+        state.taxSettings = res.taxSettings || ts;
+      } else {
+        state.taxSettings = ts;
+        saveDemoReceiptState();
+      }
+      if (el.receiptSignatoryName && !el.receiptSignatoryName.value.trim()) {
+        el.receiptSignatoryName.value = ts.signatoryName || 'Thomas Land';
+      }
+      if (el.receiptSignatoryRole && !el.receiptSignatoryRole.value.trim()) {
+        el.receiptSignatoryRole.value = ts.signatoryRole || 'Schatzmeister';
+      }
+      renderTaxSettingsStatus();
+      syncReceiptLivePreview();
+      if (el.receiptTaxSettingsBox) el.receiptTaxSettingsBox.classList.add('hidden');
+      showToast('Finanzamts- & Gemeinnützigkeitsdaten gespeichert!', 'success');
+    } catch (err) {
+      alert('Fehler beim Speichern der Finanzamtsdaten: ' + err.message);
+    } finally {
+      if (el.saveTaxSettingsBtn) {
+        el.saveTaxSettingsBtn.disabled = false;
+        el.saveTaxSettingsBtn.textContent = origText || '💾 Finanzamtsdaten speichern';
+      }
+    }
+  }
+
+  function populateReceiptMemberSelect() {
+    if (!el.receiptMemberPrefillSelect) return;
+    const prevVal = el.receiptMemberPrefillSelect.value;
+    el.receiptMemberPrefillSelect.innerHTML = '<option value="">– Frei eingeben (z. B. externer Spender) –</option>';
+
+    const sorted = (state.members || []).slice().sort((a, b) => {
+      const na = `${a.lastName || ''} ${a.firstName || ''}`.toLowerCase();
+      const nb = `${b.lastName || ''} ${b.firstName || ''}`.toLowerCase();
+      return na.localeCompare(nb, 'de');
+    });
+
+    sorted.forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      const statusHint = m.status === 'Gekündigt' ? ' (Gekündigt)' : '';
+      opt.textContent = `${m.lastName}, ${m.firstName} (${parseFloat(m.fee || 24).toFixed(2).replace('.', ',')} €)${statusHint}`;
+      el.receiptMemberPrefillSelect.appendChild(opt);
+    });
+
+    if (prevVal && sorted.some(m => m.id === prevVal)) {
+      el.receiptMemberPrefillSelect.value = prevVal;
+    }
+  }
+
+  function applyMemberToReceiptForm(member) {
+    if (!member) return;
+    if (el.receiptDonorName) el.receiptDonorName.value = `${member.firstName || ''} ${member.lastName || ''}`.trim();
+    if (el.receiptDonorStreet) el.receiptDonorStreet.value = member.address || '';
+    if (el.receiptDonorCity) el.receiptDonorCity.value = member.city || '';
+    if (el.receiptDonorEmail) el.receiptDonorEmail.value = member.email || '';
+    if (el.receiptContributionKind) el.receiptContributionKind.value = 'mitgliedsbeitrag';
+    const feeNum = parseFloat(member.fee || 24) || 24;
+    if (el.receiptAmountInput) el.receiptAmountInput.value = feeNum.toFixed(2);
+    if (el.receiptExpenseWaiverCheck) el.receiptExpenseWaiverCheck.checked = false;
+    state.receiptEmailManuallyEdited = false;
+    syncReceiptLivePreview();
+  }
+
+  function setReceiptModalTab(tab) {
+    state.receiptModalTab = tab === 'history' ? 'history' : 'create';
+    const isHistory = state.receiptModalTab === 'history';
+
+    document.querySelectorAll('.receipt-tab-btn').forEach(btn => {
+      const active = btn.getAttribute('data-receipt-tab') === state.receiptModalTab;
+      btn.className = active
+        ? 'receipt-tab-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1B4D3E] text-white transition-colors'
+        : 'receipt-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors';
+    });
+
+    if (el.receiptCreateTabPanel) el.receiptCreateTabPanel.classList.toggle('hidden', isHistory);
+    if (el.receiptHistoryTabPanel) el.receiptHistoryTabPanel.classList.toggle('hidden', !isHistory);
+    if (el.receiptCreateFooterActions) el.receiptCreateFooterActions.classList.toggle('hidden', isHistory);
+
+    if (isHistory) {
+      renderReceiptsHistory();
+    }
+  }
+
+  function setReceiptDocType(docType) {
+    const allowed = ['geldzuwendung', 'vereinfacht', 'sammelbestaetigung', 'sachzuwendung'];
+    state.receiptDocType = allowed.includes(docType) ? docType : 'geldzuwendung';
+
+    if (el.receiptDocTypeGrid) {
+      el.receiptDocTypeGrid.querySelectorAll('.receipt-doctype-btn').forEach(btn => {
+        const active = btn.getAttribute('data-doc-type') === state.receiptDocType;
+        btn.className = active
+          ? 'receipt-doctype-btn p-3 rounded-xl border-2 border-[#1B4D3E] bg-emerald-50/70 text-left transition-colors'
+          : 'receipt-doctype-btn p-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-left transition-colors';
+      });
+    }
+
+    const isBatch = state.receiptDocType === 'sammelbestaetigung';
+    const isSach = state.receiptDocType === 'sachzuwendung';
+    const isVereinfacht = state.receiptDocType === 'vereinfacht';
+
+    if (el.receiptKindWrap) el.receiptKindWrap.classList.toggle('hidden', isSach);
+    if (el.receiptSingleFieldsBox) el.receiptSingleFieldsBox.classList.toggle('hidden', isBatch);
+    if (el.receiptExpenseWaiverWrap) el.receiptExpenseWaiverWrap.classList.toggle('hidden', isBatch || isSach || isVereinfacht);
+    if (el.receiptBatchSection) el.receiptBatchSection.classList.toggle('hidden', !isBatch);
+    if (el.receiptSachSection) el.receiptSachSection.classList.toggle('hidden', !isSach);
+    if (el.receiptSignatoryRow) el.receiptSignatoryRow.classList.toggle('hidden', isVereinfacht);
+    if (el.receiptAmountLabel) {
+      el.receiptAmountLabel.textContent = isSach ? 'Wert der Sachspende (EUR) *:' : 'Betrag (EUR) *:';
+    }
+    document.querySelectorAll('.receipt-addr-req').forEach(node => {
+      node.classList.toggle('hidden', isVereinfacht);
+    });
+
+    if (isBatch && (!Array.isArray(state.receiptBatchItems) || state.receiptBatchItems.length === 0)) {
+      const todayIso = getTodayIsoLocal();
+      const singleAmt = parseFloat(el.receiptAmountInput && el.receiptAmountInput.value) || 24;
+      const singleDate = (el.receiptDonationDate && el.receiptDonationDate.value) || todayIso;
+      state.receiptBatchItems = [
+        { date: singleDate, kind: el.receiptContributionKind ? el.receiptContributionKind.value : 'spende', amount: singleAmt, isExpenseWaiver: false, note: '' }
+      ];
+      if (el.receiptPeriodStart && !el.receiptPeriodStart.value) el.receiptPeriodStart.value = `${CURRENT_YEAR}-01-01`;
+      if (el.receiptPeriodEnd && !el.receiptPeriodEnd.value) el.receiptPeriodEnd.value = `${CURRENT_YEAR}-12-31`;
+      renderReceiptBatchItems();
+    }
+
+    syncReceiptLivePreview();
+  }
+
+  function renderReceiptBatchItems() {
+    if (!el.receiptBatchItemsList) return;
+    el.receiptBatchItemsList.innerHTML = '';
+
+    (state.receiptBatchItems || []).forEach((item, idx) => {
+      const rowDiv = document.createElement('div');
+      rowDiv.className = 'grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs';
+      rowDiv.innerHTML = `
+        <div class="sm:col-span-3">
+          <label class="block text-[10px] text-slate-500 mb-0.5">Datum *</label>
+          <input type="date" class="rb-date w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs" value="${escapeHtml(item.date || '')}" />
+        </div>
+        <div class="sm:col-span-3">
+          <label class="block text-[10px] text-slate-500 mb-0.5">Art / Vermerk</label>
+          <select class="rb-kind w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs">
+            <option value="spende" ${item.kind !== 'mitgliedsbeitrag' ? 'selected' : ''}>Geldspende</option>
+            <option value="mitgliedsbeitrag" ${item.kind === 'mitgliedsbeitrag' ? 'selected' : ''}>Mitgliedsbeitrag</option>
+          </select>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-[10px] text-slate-500 mb-0.5">Betrag (€) *</label>
+          <input type="number" step="0.01" min="0.01" class="rb-amount w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs font-bold" value="${escapeHtml(item.amount || '')}" />
+        </div>
+        <div class="sm:col-span-3 pt-3 sm:pt-4">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer text-[11px] text-slate-700">
+            <input type="checkbox" class="rb-waiver rounded border-slate-300 text-[#1B4D3E]" ${item.isExpenseWaiver ? 'checked' : ''} />
+            <span>Aufwandsverzicht</span>
+          </label>
+        </div>
+        <div class="sm:col-span-1 text-right pt-2 sm:pt-4">
+          <button type="button" class="rb-del px-2 py-1 rounded text-rose-600 hover:bg-rose-50 font-bold" title="Zeile entfernen">✕</button>
+        </div>
+      `;
+
+      const dIn = rowDiv.querySelector('.rb-date');
+      const kIn = rowDiv.querySelector('.rb-kind');
+      const aIn = rowDiv.querySelector('.rb-amount');
+      const wIn = rowDiv.querySelector('.rb-waiver');
+      const delBtn = rowDiv.querySelector('.rb-del');
+
+      if (dIn) dIn.addEventListener('change', (e) => { state.receiptBatchItems[idx].date = e.target.value; syncReceiptLivePreview(); });
+      if (kIn) kIn.addEventListener('change', (e) => { state.receiptBatchItems[idx].kind = e.target.value; syncReceiptLivePreview(); });
+      if (aIn) aIn.addEventListener('input', (e) => { state.receiptBatchItems[idx].amount = parseFloat(e.target.value) || 0; syncReceiptLivePreview(); });
+      if (wIn) wIn.addEventListener('change', (e) => { state.receiptBatchItems[idx].isExpenseWaiver = e.target.checked; syncReceiptLivePreview(); });
+      if (delBtn) {
+        delBtn.addEventListener('click', () => {
+          if (state.receiptBatchItems.length <= 1) {
+            showToast('Mindestens eine Zahlungszeile wird benötigt.', 'warning');
+            return;
+          }
+          state.receiptBatchItems.splice(idx, 1);
+          renderReceiptBatchItems();
+          syncReceiptLivePreview();
+        });
+      }
+
+      el.receiptBatchItemsList.appendChild(rowDiv);
+    });
+  }
+
+  function collectReceiptPayload() {
+    const docType = state.receiptDocType || 'geldzuwendung';
+    const taxSettings = getEffectiveTaxSettings();
+    const originEl = document.querySelector('input[name="receiptItemOrigin"]:checked');
+
+    let totalAmount = parseFloat(el.receiptAmountInput ? el.receiptAmountInput.value : 0) || 0;
+    if (docType === 'sammelbestaetigung') {
+      totalAmount = (state.receiptBatchItems || []).reduce((sum, it) => sum + (parseFloat(it.amount) || 0), 0);
+    }
+
+    return {
+      docType: docType,
+      receiptNumber: el.receiptNumberInput ? el.receiptNumberInput.value.trim() : '',
+      issueDate: el.receiptIssueDate ? el.receiptIssueDate.value.trim() : getTodayIsoLocal(),
+      issuePlace: el.receiptIssuePlace ? el.receiptIssuePlace.value.trim() : 'Berlin',
+      contributionKind: el.receiptContributionKind ? el.receiptContributionKind.value : 'spende',
+      donorName: el.receiptDonorName ? el.receiptDonorName.value.trim() : '',
+      donorStreet: el.receiptDonorStreet ? el.receiptDonorStreet.value.trim() : '',
+      donorCity: el.receiptDonorCity ? el.receiptDonorCity.value.trim() : '',
+      donorEmail: el.receiptDonorEmail ? el.receiptDonorEmail.value.trim() : '',
+      amount: totalAmount,
+      donationDate: el.receiptDonationDate ? el.receiptDonationDate.value.trim() : '',
+      isExpenseWaiver: Boolean(el.receiptExpenseWaiverCheck && el.receiptExpenseWaiverCheck.checked),
+      periodStart: el.receiptPeriodStart ? el.receiptPeriodStart.value.trim() : '',
+      periodEnd: el.receiptPeriodEnd ? el.receiptPeriodEnd.value.trim() : '',
+      items: (state.receiptBatchItems || []).map(it => Object.assign({}, it)),
+      itemDescription: el.receiptItemDescription ? el.receiptItemDescription.value.trim() : '',
+      itemOrigin: originEl ? originEl.value : 'privat',
+      hasValuationDocs: Boolean(el.receiptValuationDocsCheck && el.receiptValuationDocsCheck.checked),
+      signatoryName: el.receiptSignatoryName ? el.receiptSignatoryName.value.trim() : taxSettings.signatoryName,
+      signatoryRole: el.receiptSignatoryRole ? el.receiptSignatoryRole.value.trim() : taxSettings.signatoryRole,
+      taxSettings: taxSettings
+    };
+  }
+
+  function syncReceiptLivePreview() {
+    const pdfApi = window.DonationReceiptPDF;
+    if (!pdfApi) return;
+
+    const payload = collectReceiptPayload();
+    if (el.receiptAmountWordsPreview) {
+      el.receiptAmountWordsPreview.textContent = pdfApi.amountToGermanWords(payload.amount);
+    }
+
+    const validation = pdfApi.validateReceiptData(payload);
+
+    if (el.receiptLegalNoticeBox) {
+      const messages = [];
+      if (validation.errors.length > 0) {
+        messages.push(`<strong>⛔ Pflichtangaben prüfen:</strong> ${escapeHtml(validation.errors[0])}`);
+      }
+      if (validation.warnings.length > 0) {
+        validation.warnings.forEach(w => {
+          messages.push(`<div>⚠️ ${escapeHtml(w)}</div>`);
+        });
+      }
+      if (messages.length === 0) {
+        messages.push('✅ <strong>Rechtskonform &amp; vollständig:</strong> Alle BMF-Pflichtangaben nach § 10b EStG / § 50 EStDV liegen vor.');
+      }
+
+      if (validation.errors.length > 0) {
+        el.receiptLegalNoticeBox.className = 'p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-950 text-[11px] leading-relaxed space-y-1';
+      } else if (validation.warnings.length > 0) {
+        el.receiptLegalNoticeBox.className = 'p-3 rounded-xl border border-amber-200 bg-amber-50 text-amber-950 text-[11px] leading-relaxed space-y-1';
+      } else {
+        el.receiptLegalNoticeBox.className = 'p-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-950 text-[11px] leading-relaxed space-y-1';
+      }
+      el.receiptLegalNoticeBox.innerHTML = messages.join('');
+    }
+
+    if (!state.receiptEmailManuallyEdited) {
+      const no = payload.receiptNumber || state.nextReceiptNumber || 'ZB-' + CURRENT_YEAR + '-0001';
+      const amtStr = pdfApi.formatEuroGerman(payload.amount);
+      const isVereinfacht = payload.docType === 'vereinfacht';
+      if (el.receiptEmailSubject) {
+        el.receiptEmailSubject.value = isVereinfacht
+          ? `Ihr vereinfachter Spendennachweis (${no}) – Förderverein der Kita Weserwichtel e.V.`
+          : `Ihre Zuwendungsbestätigung (${no}) – Förderverein der Kita Weserwichtel e.V.`;
+      }
+      if (el.receiptEmailBody) {
+        const greeting = payload.donorName ? `Guten Tag ${payload.donorName},` : 'Guten Tag,';
+        el.receiptEmailBody.value =
+          `${greeting}\n\n` +
+          `vielen herzlichen Dank für Ihre wertvolle Unterstützung des Fördervereins der Kita Weserwichtel e.V.!\n\n` +
+          `Im Anhang erhalten Sie Ihre ${isVereinfacht ? 'vereinfachte Zuwendungsbestätigung' : 'amtliche Zuwendungsbestätigung'} (${no}) über ${amtStr} €` +
+          (isVereinfacht ? ' (zusammen mit Ihrem Kontoauszug als Nachweis für das Finanzamt bis 300,00 € gültig).' : ' zur Vorlage bei Ihrem Finanzamt.') +
+          `\n\nMit freundlichen Grüßen\n${payload.signatoryName || 'Thomas Land'} (${payload.signatoryRole || 'Schatzmeister'})\nFörderverein der Kita Weserwichtel e.V.`;
+      }
+    }
+  }
+
+  async function openDonationReceiptModal(prefill) {
+    if (!el.donationReceiptModal) return;
+    const p = prefill || {};
+    state.receiptPrefillSource = p;
+    state.receiptEmailManuallyEdited = false;
+
+    const todayIso = getTodayIsoLocal();
+    if (el.receiptIssueDate) el.receiptIssueDate.value = p.issueDate || todayIso;
+    if (el.receiptDonationDate) el.receiptDonationDate.value = p.donationDate || todayIso;
+    if (el.receiptIssuePlace) el.receiptIssuePlace.value = 'Berlin';
+    if (el.receiptDonorName) el.receiptDonorName.value = p.donorName || '';
+    if (el.receiptDonorStreet) el.receiptDonorStreet.value = p.donorStreet || '';
+    if (el.receiptDonorCity) el.receiptDonorCity.value = p.donorCity || '';
+    if (el.receiptDonorEmail) el.receiptDonorEmail.value = p.donorEmail || '';
+    if (el.receiptAmountInput) el.receiptAmountInput.value = p.amount ? Number(p.amount).toFixed(2) : '';
+    if (el.receiptContributionKind) el.receiptContributionKind.value = p.contributionKind || 'spende';
+    if (el.receiptExpenseWaiverCheck) el.receiptExpenseWaiverCheck.checked = Boolean(p.isExpenseWaiver);
+    if (el.receiptItemDescription) el.receiptItemDescription.value = p.itemDescription || '';
+    state.receiptBatchItems = Array.isArray(p.items) ? p.items.map(it => Object.assign({}, it)) : [];
+
+    populateReceiptMemberSelect();
+    if (el.receiptMemberPrefillSelect) {
+      el.receiptMemberPrefillSelect.value = p.memberId || '';
+    }
+
+    el.donationReceiptModal.classList.remove('hidden');
+    setReceiptModalTab(p.tab || 'create');
+
+    if (state.isDemoMode) {
+      loadDemoReceiptState();
+    } else {
+      try {
+        const res = await callBackendApi({ action: 'getReceiptContext', year: CURRENT_YEAR });
+        if (res && res.taxSettings) state.taxSettings = res.taxSettings;
+        if (res && Array.isArray(res.receipts)) state.receipts = res.receipts;
+        if (res && res.nextReceiptNumber) state.nextReceiptNumber = res.nextReceiptNumber;
+        if (res && res.folderUrl) state.receiptFolderUrl = res.folderUrl;
+      } catch (err) {
+        showToast('Quittungskontext konnte nicht vollständig geladen werden: ' + err.message, 'warning');
+      }
+    }
+
+    const ts = getEffectiveTaxSettings();
+    populateTaxSettingsForm(ts);
+    renderTaxSettingsStatus();
+
+    if (el.receiptNumberInput) {
+      el.receiptNumberInput.value = p.receiptNumber || state.nextReceiptNumber || computeDemoNextReceiptNumber(CURRENT_YEAR);
+    }
+    if (el.receiptSignatoryName) el.receiptSignatoryName.value = ts.signatoryName || 'Thomas Land';
+    if (el.receiptSignatoryRole) el.receiptSignatoryRole.value = ts.signatoryRole || 'Schatzmeister';
+    if (el.receiptHistoryCount) el.receiptHistoryCount.textContent = String((state.receipts || []).length);
+    if (el.receiptHistoryFolderLink) {
+      const fUrl = state.receiptFolderUrl || (state.folderUrls && state.folderUrls.spendenArchiv) || '';
+      if (fUrl) {
+        el.receiptHistoryFolderLink.href = fUrl;
+        el.receiptHistoryFolderLink.classList.remove('hidden');
+      } else {
+        el.receiptHistoryFolderLink.classList.add('hidden');
+      }
+    }
+
+    // Automatisch Finanzamts-Box öffnen, falls Steuernummer oder Bescheiddatum noch fehlen
+    if (el.receiptTaxSettingsBox) {
+      const missingTax = !ts.steuernummer || !ts.bescheidDatum;
+      el.receiptTaxSettingsBox.classList.toggle('hidden', !missingTax);
+    }
+
+    if (p.member && !p.donorName) {
+      applyMemberToReceiptForm(p.member);
+    }
+
+    setReceiptDocType(p.docType || 'geldzuwendung');
+  }
+
+  function closeDonationReceiptModal() {
+    if (el.donationReceiptModal) el.donationReceiptModal.classList.add('hidden');
+  }
+
+  function handlePreviewReceiptPdf() {
+    const pdfApi = window.DonationReceiptPDF;
+    if (!pdfApi) {
+      alert('PDF-Modul nicht geladen.');
+      return;
+    }
+    const payload = collectReceiptPayload();
+    const validation = pdfApi.validateReceiptData(payload);
+    if (!validation.valid) {
+      alert('Bitte fehlende Pflichtangaben ergänzen:\n• ' + validation.errors.join('\n• '));
+      return;
+    }
+
+    try {
+      const result = pdfApi.generateDonationReceiptPDF(payload, { autoOpen: true, autoDownload: false });
+      showToast(`Vorschau erzeugt: ${result.fileName}`, 'info');
+    } catch (err) {
+      // Fallback: direkt herunterladen falls Popups blockiert sind
+      try {
+        const dlRes = pdfApi.generateDonationReceiptPDF(payload, { autoOpen: false, autoDownload: true });
+        showToast(`PDF heruntergeladen: ${dlRes.fileName}`, 'info');
+      } catch (innerErr) {
+        alert('Fehler bei der PDF-Vorschau: ' + innerErr.message);
+      }
+    }
+  }
+
+  async function handleIssueReceipt({ sendEmail }) {
+    const pdfApi = window.DonationReceiptPDF;
+    if (!pdfApi) {
+      alert('PDF-Modul nicht geladen.');
+      return;
+    }
+    const payload = collectReceiptPayload();
+    const validation = pdfApi.validateReceiptData(payload);
+    if (!validation.valid) {
+      alert('Die Zuwendungsbestätigung kann noch nicht erstellt werden:\n\n• ' + validation.errors.join('\n• '));
+      return;
+    }
+
+    if (sendEmail && !payload.donorEmail) {
+      alert('Bitte für den E-Mail-Versand eine gültige Empfänger-E-Mail-Adresse eingeben.');
+      return;
+    }
+
+    if (sendEmail && payload.docType !== 'vereinfacht' && !payload.taxSettings.maschinelleErstellung) {
+      const proceed = confirm(
+        'Rechtlicher Hinweis (§ 50 Abs. 1 EStDV):\n\n' +
+        'Für amtliche Zuwendungsbestätigungen ohne beim Finanzamt angezeigte „maschinelle Erstellung“ ist grundsätzlich eine eigenhändige Unterschrift erforderlich.\n\n' +
+        'Möchten Sie das PDF dennoch jetzt als E-Mail-Anhang versenden (oder lieber zuerst über „PDF laden & im Drive archivieren“ herunterladen und unterschreiben)?'
+      );
+      if (!proceed) return;
+    }
+
+    const activeBtn = sendEmail ? el.sendDonationReceiptBtn : el.archiveDonationReceiptBtn;
+    const origHtml = activeBtn ? activeBtn.innerHTML : '';
+    if (el.sendDonationReceiptBtn) el.sendDonationReceiptBtn.disabled = true;
+    if (el.archiveDonationReceiptBtn) el.archiveDonationReceiptBtn.disabled = true;
+    if (activeBtn) activeBtn.innerHTML = sendEmail ? '<span>⏳ Sende E-Mail &amp; archiviere...</span>' : '<span>⏳ Erzeuge PDF &amp; archiviere...</span>';
+
+    try {
+      const generated = pdfApi.generateDonationReceiptPDF(payload, {
+        autoDownload: !sendEmail,
+        autoOpen: false
+      });
+
+      const docTypeLabels = {
+        geldzuwendung: 'Geldzuwendung / Mitgliedsbeitrag (BMF Anlage 3)',
+        sachzuwendung: 'Sachzuwendung (BMF Anlage 4)',
+        sammelbestaetigung: 'Sammelbestätigung (BMF Anlage 14)',
+        vereinfacht: 'Vereinfachter Nachweis (<= 300 €)'
+      };
+
+      const donationDateOrPeriod = payload.docType === 'sammelbestaetigung'
+        ? `${pdfApi.formatDateGerman(payload.periodStart)} – ${pdfApi.formatDateGerman(payload.periodEnd)}`
+        : pdfApi.formatDateGerman(payload.donationDate);
+
+      const detailsSummary = payload.docType === 'sachzuwendung'
+        ? `${payload.itemDescription} (${payload.itemOrigin})`
+        : (payload.docType === 'sammelbestaetigung' ? `${payload.items.length} Einzelzuwendungen` : '');
+
+      const contributionKindLabel = payload.docType === 'sachzuwendung'
+        ? 'Sachspende'
+        : (payload.contributionKind === 'mitgliedsbeitrag' ? 'Mitgliedsbeitrag' : 'Spende');
+
+      const requestBody = {
+        action: 'issueDonationReceipt',
+        docType: payload.docType,
+        receiptNumber: payload.receiptNumber,
+        issueDate: payload.issueDate,
+        contributionKind: payload.contributionKind,
+        contributionKindLabel: contributionKindLabel,
+        donorName: payload.donorName,
+        donorStreet: payload.donorStreet,
+        donorCity: payload.donorCity,
+        donorEmail: payload.donorEmail,
+        amount: generated.totalAmount,
+        donationDateOrPeriod: donationDateOrPeriod,
+        isExpenseWaiver: payload.isExpenseWaiver,
+        detailsSummary: detailsSummary,
+        signatorySummary: `${payload.signatoryName} (${payload.signatoryRole})`,
+        fileName: generated.fileName,
+        pdfBase64: generated.base64,
+        sendEmail: Boolean(sendEmail),
+        emailSubject: el.receiptEmailSubject ? el.receiptEmailSubject.value.trim() : '',
+        emailBody: el.receiptEmailBody ? el.receiptEmailBody.value.trim() : '',
+        bccBoard: Boolean(el.receiptBccBoardCheck && el.receiptBccBoardCheck.checked)
+      };
+
+      if (!state.isDemoMode) {
+        const res = await callBackendApi(requestBody);
+        if (res && res.receipt) {
+          state.receipts.unshift(res.receipt);
+        }
+        if (res && res.nextReceiptNumber) {
+          state.nextReceiptNumber = res.nextReceiptNumber;
+        }
+        if (res && res.folderUrl) {
+          state.receiptFolderUrl = res.folderUrl;
+        }
+        showToast(res.message || `Quittung ${payload.receiptNumber} archiviert!`, res.emailError ? 'warning' : 'success');
+      } else {
+        const ts = payload.taxSettings;
+        const demoReceipt = {
+          receiptNumber: payload.receiptNumber,
+          issueDate: pdfApi.formatDateGerman(payload.issueDate),
+          docType: docTypeLabels[payload.docType] || payload.docType,
+          contributionKind: contributionKindLabel,
+          donorName: payload.donorName,
+          donorAddress: [payload.donorStreet, payload.donorCity].filter(Boolean).join(', '),
+          donorEmail: payload.donorEmail,
+          amount: generated.totalAmount.toFixed(2),
+          donationDateOrPeriod: donationDateOrPeriod,
+          isExpenseWaiver: payload.isExpenseWaiver ? 'Ja' : 'Nein',
+          details: detailsSummary,
+          taxBasis: `${ts.bescheidTyp === 'freistellung' ? 'Freistellung' : '§ 60a AO'} ${ts.finanzamt} (${ts.steuernummer})`,
+          signatory: `${payload.signatoryName} (${payload.signatoryRole})`,
+          deliveryStatus: sendEmail ? 'Archiviert & per E-Mail gesendet (Demo)' : 'Im Drive archiviert (Demo)',
+          fileInfo: generated.fileName,
+          fileUrl: ''
+        };
+        state.receipts.unshift(demoReceipt);
+        state.nextReceiptNumber = computeDemoNextReceiptNumber(CURRENT_YEAR);
+        saveDemoReceiptState();
+        showToast(`Demo: ${generated.fileName} erzeugt & in Historie protokolliert!`, 'success');
+      }
+
+      if (el.receiptHistoryCount) el.receiptHistoryCount.textContent = String(state.receipts.length);
+      if (el.receiptNumberInput) el.receiptNumberInput.value = state.nextReceiptNumber || computeDemoNextReceiptNumber(CURRENT_YEAR);
+      renderReceiptsHistory();
+    } catch (err) {
+      alert('Fehler beim Ausstellen der Spendenquittung: ' + err.message);
+    } finally {
+      if (el.sendDonationReceiptBtn) el.sendDonationReceiptBtn.disabled = false;
+      if (el.archiveDonationReceiptBtn) el.archiveDonationReceiptBtn.disabled = false;
+      if (activeBtn) activeBtn.innerHTML = origHtml;
+    }
+  }
+
+  function renderReceiptsHistory() {
+    if (!el.receiptHistoryList) return;
+    const q = (el.receiptHistorySearchInput ? el.receiptHistorySearchInput.value : '').toLowerCase().trim();
+    const list = (state.receipts || []).filter(r => {
+      if (!q) return true;
+      return `${r.receiptNumber} ${r.donorName} ${r.docType} ${r.amount} ${r.issueDate} ${r.deliveryStatus}`.toLowerCase().includes(q);
+    });
+
+    if (el.receiptHistoryCount) el.receiptHistoryCount.textContent = String((state.receipts || []).length);
+
+    if (list.length === 0) {
+      el.receiptHistoryList.innerHTML = `
+        <div class="p-8 text-center text-xs text-slate-500">
+          ${(state.receipts || []).length === 0 ? 'Noch keine Spendenbescheinigungen ausgestellt.' : 'Keine passenden Quittungen für diesen Suchbegriff gefunden.'}
+        </div>
+      `;
+      return;
+    }
+
+    el.receiptHistoryList.innerHTML = '';
+    list.forEach(item => {
+      const div = document.createElement('div');
+      div.className = 'p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/90 transition-colors';
+      const amtNum = parseFloat(item.amount || 0) || 0;
+      div.innerHTML = `
+        <div class="min-w-0 space-y-0.5">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="font-mono font-bold text-slate-900">${escapeHtml(item.receiptNumber)}</span>
+            <span class="font-bold text-slate-900">${escapeHtml(item.donorName)}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900">${formatCurrency(amtNum)}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700">${escapeHtml(item.contributionKind)}</span>
+          </div>
+          <div class="text-[11px] text-slate-600">
+            Ausgestellt: <strong>${escapeHtml(item.issueDate)}</strong> · Zuwendung: <strong>${escapeHtml(item.donationDateOrPeriod || '–')}</strong> · ${escapeHtml(item.docType)}
+          </div>
+          <div class="text-[10px] text-slate-500">
+            Status: <strong>${escapeHtml(item.deliveryStatus || 'Archiviert')}</strong>${item.donorAddress ? ` · ${escapeHtml(item.donorAddress)}` : ''}
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          ${item.fileUrl ? `<a href="${escapeHtml(item.fileUrl)}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-[11px] font-bold">📄 Drive-PDF ↗</a>` : ''}
+          <button type="button" class="rh-reuse-btn px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold">
+            ↻ Als Vorlage
+          </button>
+        </div>
+      `;
+
+      const reuseBtn = div.querySelector('.rh-reuse-btn');
+      if (reuseBtn) {
+        reuseBtn.addEventListener('click', () => {
+          const parts = String(item.donorAddress || '').split(',');
+          const street = parts[0] ? parts[0].trim() : '';
+          const city = parts.slice(1).join(',').trim();
+          const dtLower = String(item.docType || '').toLowerCase();
+          let docType = 'geldzuwendung';
+          if (dtLower.includes('vereinfacht')) docType = 'vereinfacht';
+          else if (dtLower.includes('sach')) docType = 'sachzuwendung';
+          else if (dtLower.includes('sammel')) docType = 'sammelbestaetigung';
+
+          openDonationReceiptModal({
+            tab: 'create',
+            docType: docType,
+            donorName: item.donorName,
+            donorStreet: street,
+            donorCity: city,
+            donorEmail: item.donorEmail,
+            amount: amtNum,
+            contributionKind: String(item.contributionKind || '').toLowerCase().includes('mitglied') ? 'mitgliedsbeitrag' : 'spende'
+          });
+        });
+      }
+
+      el.receiptHistoryList.appendChild(div);
+    });
+  }
+
   /**
    * Setup DOM Event Listeners
    */
@@ -5122,6 +5984,150 @@ Amtsgericht Charlottenburg · ${config.REGISTER_NUMBER}`;
     if (el.themeDarkBtn) el.themeDarkBtn.addEventListener('click', () => applyTheme('dark', true));
     if (el.themeToggleBtn) el.themeToggleBtn.addEventListener('click', toggleTheme);
     if (el.loginThemeToggleBtn) el.loginThemeToggleBtn.addEventListener('click', toggleTheme);
+
+    // Donation Receipt Modal (Spendenquittung)
+    if (el.openDonationReceiptModalBtn) {
+      el.openDonationReceiptModalBtn.addEventListener('click', () => openDonationReceiptModal());
+    }
+    if (el.menuOpenDonationReceiptBtn) {
+      el.menuOpenDonationReceiptBtn.addEventListener('click', () => {
+        closeHeaderMenu();
+        openDonationReceiptModal();
+      });
+    }
+    if (el.openReceiptFromManageBtn) {
+      el.openReceiptFromManageBtn.addEventListener('click', () => {
+        const member = state.selectedMemberForManage;
+        if (!member) return;
+        closeManageMemberModal();
+        const feeNum = parseFloat(member.fee || 24) || 24;
+        openDonationReceiptModal({
+          memberId: member.id,
+          member: member,
+          donorName: `${member.firstName || ''} ${member.lastName || ''}`.trim(),
+          donorStreet: member.address || '',
+          donorCity: member.city || '',
+          donorEmail: member.email || '',
+          amount: feeNum,
+          contributionKind: 'mitgliedsbeitrag',
+          docType: 'geldzuwendung'
+        });
+      });
+    }
+    if (el.closeDonationReceiptModalBtn) el.closeDonationReceiptModalBtn.addEventListener('click', closeDonationReceiptModal);
+    if (el.cancelDonationReceiptBtn) el.cancelDonationReceiptBtn.addEventListener('click', closeDonationReceiptModal);
+    if (el.donationReceiptModal) {
+      el.donationReceiptModal.addEventListener('click', (e) => {
+        if (e.target === el.donationReceiptModal) closeDonationReceiptModal();
+      });
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && el.donationReceiptModal && !el.donationReceiptModal.classList.contains('hidden')) {
+        closeDonationReceiptModal();
+      }
+    });
+
+    document.querySelectorAll('.receipt-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        setReceiptModalTab(btn.getAttribute('data-receipt-tab') || 'create');
+      });
+    });
+
+    if (el.receiptDocTypeGrid) {
+      el.receiptDocTypeGrid.querySelectorAll('.receipt-doctype-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          setReceiptDocType(btn.getAttribute('data-doc-type') || 'geldzuwendung');
+        });
+      });
+    }
+
+    if (el.toggleTaxSettingsBtn && el.receiptTaxSettingsBox) {
+      el.toggleTaxSettingsBtn.addEventListener('click', () => {
+        el.receiptTaxSettingsBox.classList.toggle('hidden');
+      });
+    }
+    if (el.taxBescheidTyp) {
+      el.taxBescheidTyp.addEventListener('change', () => {
+        syncTaxSettingsFieldVisibility();
+        renderTaxSettingsStatus();
+      });
+    }
+    if (el.taxMaschinelleCheck) {
+      el.taxMaschinelleCheck.addEventListener('change', syncTaxSettingsFieldVisibility);
+    }
+    [el.taxFinanzamt, el.taxSteuernummer, el.taxBescheidDatum, el.taxVeranlagungszeitraum, el.taxSatzungszweck].forEach(inp => {
+      if (inp) inp.addEventListener('input', renderTaxSettingsStatus);
+    });
+    if (el.saveTaxSettingsBtn) el.saveTaxSettingsBtn.addEventListener('click', handleSaveTaxSettings);
+
+    if (el.receiptMemberPrefillSelect) {
+      el.receiptMemberPrefillSelect.addEventListener('change', (e) => {
+        const id = e.target.value;
+        if (!id) return;
+        const m = state.members.find(x => x.id === id);
+        if (m) applyMemberToReceiptForm(m);
+      });
+    }
+
+    if (el.addReceiptBatchItemBtn) {
+      el.addReceiptBatchItemBtn.addEventListener('click', () => {
+        state.receiptBatchItems.push({
+          date: getTodayIsoLocal(),
+          kind: el.receiptContributionKind ? el.receiptContributionKind.value : 'spende',
+          amount: 24,
+          isExpenseWaiver: false,
+          note: ''
+        });
+        renderReceiptBatchItems();
+        syncReceiptLivePreview();
+      });
+    }
+
+    [
+      el.receiptDonorName,
+      el.receiptDonorStreet,
+      el.receiptDonorCity,
+      el.receiptDonorEmail,
+      el.receiptNumberInput,
+      el.receiptIssueDate,
+      el.receiptContributionKind,
+      el.receiptAmountInput,
+      el.receiptDonationDate,
+      el.receiptExpenseWaiverCheck,
+      el.receiptPeriodStart,
+      el.receiptPeriodEnd,
+      el.receiptItemDescription,
+      el.receiptValuationDocsCheck,
+      el.receiptIssuePlace,
+      el.receiptSignatoryName,
+      el.receiptSignatoryRole
+    ].forEach(ctrl => {
+      if (!ctrl) return;
+      ctrl.addEventListener('input', syncReceiptLivePreview);
+      ctrl.addEventListener('change', syncReceiptLivePreview);
+    });
+
+    document.querySelectorAll('input[name="receiptItemOrigin"]').forEach(r => {
+      r.addEventListener('change', syncReceiptLivePreview);
+    });
+
+    if (el.receiptEmailSubject) {
+      el.receiptEmailSubject.addEventListener('input', () => { state.receiptEmailManuallyEdited = true; });
+    }
+    if (el.receiptEmailBody) {
+      el.receiptEmailBody.addEventListener('input', () => { state.receiptEmailManuallyEdited = true; });
+    }
+    if (el.receiptHistorySearchInput) {
+      el.receiptHistorySearchInput.addEventListener('input', renderReceiptsHistory);
+    }
+
+    if (el.previewDonationReceiptBtn) el.previewDonationReceiptBtn.addEventListener('click', handlePreviewReceiptPdf);
+    if (el.archiveDonationReceiptBtn) {
+      el.archiveDonationReceiptBtn.addEventListener('click', () => handleIssueReceipt({ sendEmail: false }));
+    }
+    if (el.sendDonationReceiptBtn) {
+      el.sendDonationReceiptBtn.addEventListener('click', () => handleIssueReceipt({ sendEmail: true }));
+    }
   }
 
   /**

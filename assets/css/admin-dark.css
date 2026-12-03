@@ -231,6 +231,7 @@
 
   html.dark .border-amber-100,
   html.dark .border-amber-200,
+  html.dark .border-amber-200\/80,
   html.dark .border-amber-300,
   html.dark .border-amber-400 {
     border-color: rgba(251, 191, 36, 0.35);
@@ -403,7 +404,8 @@
     background-color: rgba(168, 85, 247, 0.24);
   }
 
-  html.dark .hover\:bg-red-50:hover {
+  html.dark .hover\:bg-red-50:hover,
+  html.dark .hover\:bg-rose-50:hover {
     background-color: rgba(244, 63, 94, 0.18);
   }
 
